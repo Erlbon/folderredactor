@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-28#02 -- redactor_common 2026-11-28-01: the fixes from its code review
+
+- **redactor_common pinned to 2026-11-28-01** (was 2026-11-21-02; card 103 of the redactor_common review of
+  2026-11-27, Later until now). It brings the review's fixes for files at risk (a cross-volume move compares every
+  byte before the original goes to the Recycle Bin; the undo log never writes over a file it could not read), crashes
+  and wrong results, and the release and update tools. Also MusicBrainz retries when it is busy, and Discogs and
+  MusicBrainz find compilations tagged with a series name.
+- **pywin32 is now a requirement on Windows.** redactor_common refuses to move files to the Recycle Bin without it,
+  since send2trash's older back-end can delete a file too large for the bin outright.
+
 ## 2026-11-28#01 -- Look Up for books and comics; a magazine run split by year is one series
 
 - **Look Up now works on a books library** (plan step 17, Erlend's D27-D31): `author.md` with the biography and the
