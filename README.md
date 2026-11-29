@@ -2,6 +2,10 @@
 
 **Project page and downloads:** [erlbon.github.io/folderredactor](https://erlbon.github.io/folderredactor/)
 
+**Download:** [latest release](https://github.com/Erlbon/folderredactor/releases/latest) for Windows (installer, or one exe to run from anywhere).
+
+**Status:** released since 2026-11-08. Folder notes work for music, video, book and comic libraries; the check of folder names is not built yet. What changed in each release is in [CHANGELOG.md](CHANGELOG.md). The full test suite runs before every push.
+
 The fifth Redactor: a tool for the folders of a media library. It drafts the Markdown folder notes the Pluteus media
 server shows (`artist.md`, `album.md`, `series.md`, `about.md`), reviewed yes/no before anything is written. Job 2,
 not built yet, checks a library's folder names against its conventions and renames only what is said yes to, with
