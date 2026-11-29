@@ -1,5 +1,7 @@
 # The Ⅎolder Redactor (folderredactor)
 
+**Project page and downloads:** [erlbon.github.io/folderredactor](https://erlbon.github.io/folderredactor/)
+
 The fifth Redactor: a tool for the folders of a media library. It drafts the Markdown folder notes the Pluteus media
 server shows (`artist.md`, `album.md`, `series.md`, `about.md`), reviewed yes/no before anything is written. Job 2,
 not built yet, checks a library's folder names against its conventions and renames only what is said yes to, with
