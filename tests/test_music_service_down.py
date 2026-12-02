@@ -32,6 +32,7 @@ def test_the_early_stop_ends_with_the_run_the_next_look_up_asks_again(tmp_path):
     fetchers = ultravox_fetchers()
     mb = fetchers.mb = Switch(fetchers.mb)
     mb.down = True
+    fetchers.wikipedia = False  # no other source to go on with: the run stops early (with one, MusicBrainz is dropped instead)
     engine = NotesEngine(fetchers)
     targets = list(scan([tmp_path]).targets)
     first = build_proposals(targets, engine=engine)
@@ -64,7 +65,8 @@ def test_a_wikipedia_link_for_an_album_works_while_musicbrainz_is_down(tmp_path)
     assert built.confidence == Confidence.CONFIDENT and built.sources == ["wikipedia"]
 
 
-def test_a_folder_with_a_link_is_asked_for_after_the_run_stopped_early(tmp_path):
+def test_a_folder_with_a_link_is_asked_for_after_the_run_stopped_early(tmp_path, monkeypatch):
+    monkeypatch.setattr(NotesEngine, "_drop_musicbrainz", lambda self: False)  # the early stop, as when no other source is left
     for name in ("Aaa", "Bbb"):
         make_mp3(tmp_path / name / "One (2000)" / "01 a.mp3", "a", name, "One", 1, "2000")
     make_mp3(tmp_path / "Leningrad" / f"{DACHNIKI} (2000)" / "01 a.mp3", "a", "Leningrad", DACHNIKI, 1, "2000")

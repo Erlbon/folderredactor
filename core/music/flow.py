@@ -269,7 +269,9 @@ class NotesEngine:
         self.fetchers = fetchers or Fetchers()
         # use_musicbrainz False (--no-musicbrainz): MusicBrainz is never asked; Discogs (when a token is saved) and
         # Wikipedia answer alone, and Discogs is asked for every artist as if MusicBrainz had found nothing.
+        self._cache = cache
         self.use_musicbrainz = use_musicbrainz
+        self._mb_wanted = use_musicbrainz  # what the caller asked for; use_musicbrainz drops to False when MusicBrainz is down
         self.loader = loader
         # The request layer (core/music/cache.py): a per-engine memo (the same URL is never asked twice in a run) and,
         # when a ResponseCache is given, the persistent cache (a repeated or resumed run is answered from disk).
@@ -365,14 +367,42 @@ class NotesEngine:
             finally:
                 self._network_failures = failures  # the run's count is about the folders that were searched for
         if self._network_failures >= 2:
+            if self._drop_musicbrainz():  # MusicBrainz is the one that is down: go on with Discogs and Wikipedia
+                return self._dispatch(target)
             return Proposal(target, Confidence.NONE, reasons=["skipped: the services could not be reached"],
                             problems=["could not reach MusicBrainz (repeated); the rest of the run was not looked up"])
-        return self._dispatch(target)
+        proposal = self._dispatch(target)
+        if (self._network_failures >= 2 and self._drop_musicbrainz()
+                and any(_is_network_down(p) for p in proposal.problems)):
+            return self._dispatch(target)  # this folder was the second failure: ask it again without MusicBrainz
+        return proposal
+
+    def _drop_musicbrainz(self) -> bool:
+        """MusicBrainz could not be reached twice in a row and Discogs or Wikipedia can still answer: for the rest of this run
+        (new_run() asks it again) it is not asked at all, so the run goes on instead of skipping every folder left. False
+        (nothing changed) when MusicBrainz was already off or no other source is there."""
+        if not self.use_musicbrainz or (self._discogs is None and not self.fetchers.wikipedia):
+            return False
+        self.use_musicbrainz = False
+        self._mb = CachedFetch(_musicbrainz_off, "mb", None, self.stats, self.phases, "musicbrainz")
+        self._network_failures = 0
+        self._artists.clear()  # answers built without MusicBrainz's side are not kept for the next folder of an artist
+        if self.on_status is not None:
+            try:
+                self.on_status("MusicBrainz cannot be reached: going on with Discogs and Wikipedia")
+            except Exception:  # noqa: BLE001 -- a status line must never break a lookup
+                pass
+        return True
 
     def new_run(self) -> None:
         """A new Look Up / command-line run starts: the early stop after two unreachable folders is for ONE run. The window
         keeps its engine for as long as the library is open, and a service that was down a minute ago is asked again."""
         self._network_failures = 0
+        if self._mb_wanted and not self.use_musicbrainz:  # dropped by _drop_musicbrainz in the run before: asked again
+            self.use_musicbrainz = True
+            self._mb = CachedFetch(self.fetchers.mb or nmb._fetch(), "mb", self._cache, self.stats, self.phases, "musicbrainz")
+            self._mb.busy_hook = self._busy
+            self._artists.clear()
 
     def set_links(self, folder: str, url: str) -> None:
         """A link (Wikipedia, MusicBrainz, Discogs) given for a folder: its FULL name or its full path (the command

@@ -31,11 +31,12 @@ UNCLEAR and COLLECTION both come with `suggested` levels for the review page: ar
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from core.music.local import LocalAlbum, VARIOUS_ARTIST_NAMES, fold_name, is_collection_name, lookup_name
+from core.music.local import LocalAlbum, VARIOUS_ARTIST_NAMES, fold_name, is_collection_name, is_generic_name, lookup_name
 from core.music.numbers import compare_key
 
 LEVEL_ARTIST = "artist"
@@ -84,7 +85,22 @@ def names_agree(a: str, b: str) -> bool:
     ka, kb = artist_key(a), artist_key(b)
     if not ka or not kb:
         return False
+    if ka.replace(" ", "") == kb.replace(" ", ""):  # 't.A.T.u.' = 'Tatu', 'P!nk' = 'Pnk' spacing and punctuation only
+        return True
     return ka == kb or _first_key(a) == kb or ka == _first_key(b) or (_first_key(a) == _first_key(b) and bool(_first_key(a)))
+
+
+def related_names(a: str, b: str) -> bool:
+    """One artist under two names, probably: one name's words are all in the other ('Postmodern Jukebox' / 'Scott Bradlee's
+    Postmodern Jukebox'), they share a word of five letters or more ('Polly Jean Harvey' / 'PJ Harvey'), or their letters are
+    close ('Pink' / 'P!nk'). Only a hint that the folder is that artist's: the discography match still has to verify it."""
+    ka, kb = artist_key(a), artist_key(b)
+    if not ka or not kb:
+        return False
+    ta, tb = set(ka.split()), set(kb.split())
+    if ta <= tb or tb <= ta or any(len(t) >= 5 and t in tb for t in ta):
+        return True
+    return difflib.SequenceMatcher(None, ka.replace(" ", ""), kb.replace(" ", "")).ratio() >= 0.6
 
 
 def is_various(album: LocalAlbum) -> bool:
@@ -145,6 +161,13 @@ def artist_level(folder_name: str, albums: list[LocalAlbum]) -> LevelDecision:
             return LevelDecision(
                 LEVEL_ARTIST, [f"every album is tagged '{only}', the folder is named '{folder_name}': the same name in another "
                                f"script is possible, the discography match decides"],
+                [SUGGEST_ARTIST, SUGGEST_COLLECTION, SUGGEST_SKIP])
+        if not is_generic_name(folder_name) and related_names(folder_name, only):
+            # 'Pink' holding P!nk's albums, 'Polly Jean Harvey' holding PJ Harvey's: the folder is that artist under another
+            # name (a nickname, a longer or shorter form). The discography match decides, searching for both names.
+            return LevelDecision(
+                LEVEL_ARTIST, [f"every album is tagged '{only}', the folder is named '{folder_name}': the same artist under "
+                               f"another name is likely, the discography match decides"],
                 [SUGGEST_ARTIST, SUGGEST_COLLECTION, SUGGEST_SKIP])
         return LevelDecision(
             LEVEL_UNCLEAR, [f"level unclear: the albums are all by '{only}', not '{folder_name}'"],

@@ -213,6 +213,27 @@ def test_folder_named_after_something_else_is_unclear(tmp_path):
     assert p.to_dict()["suggested_levels"] and p.to_dict()["level"] == "unclear"
 
 
+def test_a_nickname_or_longer_form_of_the_tagged_artist_is_an_artist_folder():
+    from core.music.level import artist_level, related_names
+    from core.music.local import LocalAlbum
+    for folder, tagged in (("Pink", "P!nk"), ("Polly Jean Harvey", "PJ Harvey"),
+                           ("Postmodern Jukebox", "Scott Bradlee's Postmodern Jukebox")):
+        albums = [LocalAlbum(folder=tmp_folder(folder, t), title=t, artist=tagged, album_artist=tagged) for t in ("One", "Two")]
+        decision = artist_level(folder, albums)
+        assert decision.level == LEVEL_ARTIST, (folder, decision.reasons)
+    assert not related_names("Compilation Box", "Queen")
+
+
+def tmp_folder(folder, title):
+    from pathlib import Path
+    return Path(folder) / title
+
+
+def test_names_that_differ_only_in_punctuation_agree():
+    assert names_agree("Tatu", "t.A.T.u.") and names_agree("Tatu", "T.A.T.u")
+    assert not names_agree("Tatu", "Tate")
+
+
 # -- loose tracks, collaborations -----------------------------------------------------------------------------
 
 def test_loose_singles_in_an_artist_folder_are_listed_not_given_an_album_note(tmp_path):
