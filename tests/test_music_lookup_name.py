@@ -17,6 +17,7 @@ from tests.music_helpers import FakeFetch, make_mp3, ultravox_fetchers, ultravox
     ("1.61 - Ska", "Ska"), ("780 - Music", "Music"), ("0 - Bands", "Bands"), ("3 - Rock", "Rock"), ("02. Name", "Name"),
     ("[1981] - Name", "Name"), ("[1981] Name", "Name"), ("#12 - Name", "Name"), ("#12. Name", "Name"), ("1.61. Ska", "Ska"),
     ("1.61 – Ska", "Ska"), ("Marvel (1961-2012)", "Marvel"), ("Foo (1963-)", "Foo"),
+    ("Pearl Jam (1990 - dd)", "Pearl Jam"), ("Pet Shop Boys (1981 - DD)", "Pet Shop Boys"), ("Foo (1963 - now)", "Foo"),
     ("2 - Various Artists", "Various Artists"), ("Ska", "Ska"),
 ])
 def test_numbering_and_year_ranges_are_taken_off(raw, cleaned):
@@ -126,3 +127,12 @@ def test_an_album_folder_with_a_year_in_front_is_a_normal_album(tmp_path):
     [proposal] = build_proposals([next(t for t in scan([tmp_path], kinds=("artist",)).targets)], fetchers)
     assert proposal.confidence.value == "confident"  # the albums were found as 'Vienna' and 'Quartet', not '1980 - Vienna'
     assert "Vienna" in " ".join(proposal.reasons) and "Quartet" in " ".join(proposal.reasons)
+
+
+@pytest.mark.parametrize("name,is_album", [
+    ("[1972] - Title", True), ("[1968 - 1972] - Inside the Taj Mahal", True), ("[1968-dd] - Box", True),
+    ("[1972.05] Title", True), ("Pearl Jam (1990 - dd)", False), ("Title", False),
+])
+def test_year_album_names_include_a_year_range(name, is_album):
+    from core.music.local import is_year_album_name
+    assert is_year_album_name(name) is is_album

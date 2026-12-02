@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02#02 -- the year suffix of a library, year-range album folders, "skipped" instead of "not found"
+
+First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
+
+- **`Pearl Jam (1990 - dd)` is `Pearl Jam`.** The library's open-ended year range (`dd`, also `now`, `present`) is taken
+  off the folder name like `(1961-2012)` already was; before, the albums tagged "Pearl Jam" were "not the folder's name"
+  and the level came out unclear (nothing written).
+- **`[1968 - 1972] - Title` is an album folder** (a year range in the brackets, like `[1972]`), no longer taken for an
+  artist.
+- **Folders not looked up because a service could not be reached** get the status `skipped` (and `skipped_unreachable` in
+  the JSON, a SKIPPED line in the summary) instead of `no-match` counted as "not found".
+
 ## 2026-12-02#01 -- notes --no-musicbrainz
 
 - **`folderredactor notes --no-musicbrainz`** (music): never asks MusicBrainz, for when it is slow or refusing

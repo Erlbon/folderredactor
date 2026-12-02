@@ -96,7 +96,7 @@ _NUMBERING = (
     re.compile(r"^\s*\[\s*\d[\d.]*\s*\]\s+" + _LETTER_AHEAD),
     re.compile(r"^\s*#\s*\d+\s*[-–—.]\s+" + _LETTER_AHEAD),  # '#12 - Name'; a bare '#1 Record' is a title
 )
-_YEAR_RANGE = re.compile(r"\s*[(\[]\s*\d{4}\s*[-\u2013\u2014]\s*(?:\d{4})?\s*[)\]]\s*$")
+_YEAR_RANGE = re.compile(r"\s*[(\[]\s*\d{4}\s*[-\u2013\u2014]\s*(?:\d{4}|dd|now|present)?\s*[)\]]\s*$", re.IGNORECASE)  # 'dd' = the library's open end: 'Pearl Jam (1990 - dd)'
 
 
 def lookup_name(folder_name: str) -> str:
@@ -220,7 +220,7 @@ def _entries(folder: Path) -> tuple[list[Path], list[Path]]:
 # A YEAR ALBUM: a folder whose name starts with a year in brackets ('[2006] - Name', '[2004.04.20] - Name', '[2018-03-02] - Name')
 # is always an album, and every sub-folder of it is one of its discs whatever it is called ('Bonus Disc', '1979-1983 Volume One',
 # 'Live at the Fillmore March 16 2004', a lone 'Remixes' that holds the songs). Erlend's decision 2C, 2026-11-21.
-_YEAR_ALBUM_NAME = re.compile(r"^\s*\[\s*(?:1[89]|20)\d{2}(?:[.\-]\d{1,2}){0,2}\s*\]")
+_YEAR_ALBUM_NAME = re.compile(r"^\s*\[\s*(?:1[89]|20)\d{2}(?:[.\-]\d{1,2}){0,2}(?:\s*[-–—]\s*(?:(?:1[89]|20)\d{2}|dd))?\s*\]")  # also a year range: '[1968 - 1972] - Title'
 # Disc names besides CD1 / Disc 2, for a folder without a year: they count only when every music sub-folder is disc-like.
 _WIDE_DISC = re.compile(
     r"^(?:bonus\s+(?:disc|disk|cd|dvd)\b|part\s*\d+\b)"
