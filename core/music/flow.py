@@ -152,6 +152,12 @@ def _unique(items: Iterable[str]) -> list[str]:
     return out
 
 
+def _musicbrainz_off(*_args, **_kwargs):
+    """The MusicBrainz fetcher of an engine with use_musicbrainz False: any stray request fails as a plain error (not
+    'Could not reach', so it is not counted as the network being down)."""
+    raise nmb.MusicBrainzError("MusicBrainz is switched off (--no-musicbrainz)")
+
+
 def _is_network_down(message: str) -> bool:
     return message.startswith("Could not reach")
 
@@ -258,8 +264,12 @@ class NotesEngine:
     however many of that artist's folders are asked about)."""
 
     def __init__(self, fetchers: Optional[Fetchers] = None, loader: Optional[Loader] = None,
-                 cache: Optional[ResponseCache] = None, discogs_mode: str = "fallback", singles: bool = True):
+                 cache: Optional[ResponseCache] = None, discogs_mode: str = "fallback", singles: bool = True,
+                 use_musicbrainz: bool = True):
         self.fetchers = fetchers or Fetchers()
+        # use_musicbrainz False (--no-musicbrainz): MusicBrainz is never asked; Discogs (when a token is saved) and
+        # Wikipedia answer alone, and Discogs is asked for every artist as if MusicBrainz had found nothing.
+        self.use_musicbrainz = use_musicbrainz
         self.loader = loader
         # The request layer (core/music/cache.py): a per-engine memo (the same URL is never asked twice in a run) and,
         # when a ResponseCache is given, the persistent cache (a repeated or resumed run is answered from disk).
@@ -271,6 +281,8 @@ class NotesEngine:
         self._discogs = (CachedDiscogs(self.fetchers.discogs, cache, self.stats, self.phases)
                          if self.fetchers.discogs else None)
         self._mb.busy_hook = self._busy
+        if not use_musicbrainz:
+            self._mb = CachedFetch(_musicbrainz_off, "mb", None, self.stats, self.phases, "musicbrainz")
         self.loader = self._timed(self.loader)
         # When Discogs is asked (core/music/flow.py, resolve_artist): "fallback" (the default) only when MusicBrainz has no
         # verified match for the artist (or the album), "always" for every artist (alongside MusicBrainz, in a second
@@ -712,7 +724,9 @@ class NotesEngine:
         down = any(_is_network_down(p) for p in res.problems)  # the services cannot be reached: nothing more to ask
         if down:
             self._artists.pop(key, None)
-        steps = [] if down else ([self._resolve_wikipedia] if self.fetchers.wikipedia else []) + [self._resolve_by_titles]
+        steps = [] if down else ([self._resolve_wikipedia] if self.fetchers.wikipedia else [])
+        if not down and self.use_musicbrainz:  # the by-title search asks MusicBrainz only
+            steps.append(self._resolve_by_titles)
         for extra in steps:
             if res.mb_ok or res.discogs_ok:
                 break
@@ -856,6 +870,8 @@ class NotesEngine:
 
     def _resolve_mb(self, names, partial, local_titles, local_years) -> _Resolution:
         res = _Resolution()
+        if not self.use_musicbrainz:
+            return res
         wanted = len([t for t in local_titles if t])
         try:
             hits: list[nmb.ArtistHit] = []

@@ -178,7 +178,7 @@ and `--output FILE`, and the ones that change something are a report or dry run 
 
 ### notes
 
-`folderredactor notes PATH... [--media MEDIA] [-R] [--kind KIND] [--update] [--update-legacy] [--link FOLDER=URL] [--genres FOLDER=GENRE,GENRE] [--no-cache] [--no-wikipedia] [--write] [--include-uncertain] [-n] [--discogs WHEN] [--no-discogs] [--no-singles] [--norwegian-numbers] [--show-drafts]`
+`folderredactor notes PATH... [--media MEDIA] [-R] [--kind KIND] [--update] [--update-legacy] [--link FOLDER=URL] [--genres FOLDER=GENRE,GENRE] [--no-cache] [--no-wikipedia] [--write] [--include-uncertain] [-n] [--discogs WHEN] [--no-discogs] [--no-musicbrainz] [--no-singles] [--norwegian-numbers] [--show-drafts]`
 
 Drafts the Markdown notes the Pluteus media server shows beside a folder, the same as Notes > Look Up. **Music:**
 `artist.md` in an artist folder, `album.md` in an album folder, `about.md` in a genre or collection folder, from
@@ -199,6 +199,7 @@ unmatched folders are listed with the reasons and the candidates and not written
 | `--genres FOLDER=GENRE,GENRE` | Music: the genres a genre or collection folder covers when its name does not say so, e.g. `--genres "1.61 - Ska=Ska,Ska punk"`. Each is checked on Wikipedia. Repeatable. |
 | `--discogs WHEN` | Music, with a Discogs token: `fallback` (only when MusicBrainz has no verified match or Wikipedia no introduction), `always` (every artist, slower) or `never`. The default follows Tools > Preferences. |
 | `--no-discogs` | Music: do not use Discogs even with a token (= `--discogs never`). |
+| `--no-musicbrainz` | Music: never ask MusicBrainz (when it is slow or refusing). Discogs (with a token) and Wikipedia answer alone; Discogs is asked for every artist. |
 | `--no-singles` | Music: leave the singles out of an artist's discography (faster). Also on when Preferences says so. |
 | `--norwegian-numbers` | Music: also read the Norwegian number words that are everyday English words (en, to, tre, fire, fem, ni, ti) as numbers when titles are compared. Also on when Preferences says so. |
 | `--update` | Also list the notes made by an older version of this program (stamped, an older format, nobody edited them) and, with `--write`, replace only those; the old note goes to the Recycle Bin. A note a person edited, or one this program did not write, is never replaced; the one change made to it (music, `--kind genre`) is the `layout:` line added to an `about.md` that lacks it, every other line kept. On a network share without a Recycle Bin the old note is kept and the replace is reported as failed. |
