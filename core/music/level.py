@@ -36,7 +36,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from core.music.local import LocalAlbum, VARIOUS_ARTIST_NAMES, fold_name, is_collection_name, is_generic_name, lookup_name
+from core.music.local import LocalAlbum, VARIOUS_ARTIST_NAMES, fold_name, is_collection_name, is_composer_name, is_generic_name, lookup_name
 from core.music.numbers import compare_key
 
 LEVEL_ARTIST = "artist"
@@ -60,6 +60,7 @@ class LevelDecision:
     level: str
     reasons: list[str] = field(default_factory=list)
     suggested: list[str] = field(default_factory=list)  # levels the review page may offer, best first
+    composer: bool = False  # an ARTIST level that is a classical composer: the albums are by performers, Wikipedia identifies him/her
 
     @property
     def clear(self) -> bool:
@@ -122,7 +123,18 @@ def _other_script(a: str, b: str) -> bool:
     return (latin(a) and not other(a) and other(b) and not latin(b)) or (latin(b) and not other(b) and other(a) and not latin(a))
 
 
-def artist_level(folder_name: str, albums: list[LocalAlbum]) -> LevelDecision:
+def artist_level(folder_name: str, albums: list[LocalAlbum], raw_name: str = "") -> LevelDecision:
+    """ARTIST, COLLECTION or UNCLEAR for a folder with these album folders (the module text lists the steps). `raw_name` is
+    the folder's own name (with its life span, which `folder_name` has lost): a composer folder is an ARTIST level whatever
+    the tags say, flagged `composer` so that Wikipedia, not a discography of performers' albums, identifies it."""
+    decision = _artist_level(folder_name, albums, raw_name)
+    if decision.level == LEVEL_ARTIST and not decision.composer and is_composer_name(raw_name or folder_name):
+        decision.composer = True
+        decision.reasons.append(f"'{raw_name or folder_name}' carries a life span: a classical composer")
+    return decision
+
+
+def _artist_level(folder_name: str, albums: list[LocalAlbum], raw_name: str = "") -> LevelDecision:
     """ARTIST, COLLECTION or UNCLEAR for a folder with these album folders (the module text lists the steps)."""
     if is_collection_name(folder_name):
         return LevelDecision(LEVEL_COLLECTION, [f"'{folder_name}' is a collection name, not an artist"],
@@ -145,6 +157,12 @@ def artist_level(folder_name: str, albums: list[LocalAlbum]) -> LevelDecision:
         if odd:
             reasons.append("tagged otherwise: " + "; ".join(odd))
         return LevelDecision(LEVEL_ARTIST, reasons, [SUGGEST_ARTIST, SUGGEST_COLLECTION, SUGGEST_SKIP])
+    if is_composer_name(raw_name or folder_name):
+        names = sorted({n for _a, n in tagged})
+        return LevelDecision(
+            LEVEL_ARTIST, [f"'{folder_name}' carries a life span: a composer folder, the albums are by performers "
+                           f"({', '.join(names[:4])}{', ...' if len(names) > 4 else ''}); Wikipedia identifies the composer"],
+            [SUGGEST_ARTIST, SUGGEST_COLLECTION, SUGGEST_SKIP], composer=True)
     if agreeing:
         return LevelDecision(
             LEVEL_UNCLEAR, [f"level unclear: only {len(agreeing)} of {len(tagged)} albums are tagged '{folder_name}'"],

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-02#04 -- classical composers and the PCDM periods
+
+First run over `3 - Classical` (2026-12-02): composers wrote nothing and the period folders got the wrong articles.
+
+- **A composer folder is identified by Wikipedia.** `[1685 - 1750] - Johann Sebastian Bach` / `Joseph Haydn [1732 - 1809]` /
+  `[1937 - dd] - Philip Glass` (a life span of someone born before 1950) is an artist folder whatever the albums' tags say
+  (they are by performers). The note is Wikipedia's introduction; the article is accepted only when its lead names a music
+  role, the name is related to the folder's, and it carries the folder's birth and death years (a namesake with other years is
+  refused). When Wikipedia finds nothing, the discography match still gets its turn.
+- **`[1685 - 1750] - Name` is a name, not an album year range**; the name is `Name`. The folders below a composer
+  (`RV 012 ...`, `Chamber/1 Instrument`) are sorting folders, no notes of their own (a composer folder that holds work folders
+  was a genre level and hid every composer in its period folder).
+- **PCDM period folders** (`3.091` to `3.098`, class 3.09x of the music classification) are named by their code: the note is
+  the article of the period (`3.094` = Baroque music, `3.096` = Romantic music ...), not a search for the word ('Romantic'
+  found the poetry, 'Contemporary' a kind of Christian music).
+
 ## 2026-12-02#03 -- MusicBrainz down: the run goes on; a nickname is the same artist; punctuation
 
 - **A run no longer gives up when MusicBrainz is down.** After two folders in a row it could not look up, MusicBrainz is
