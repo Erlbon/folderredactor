@@ -257,7 +257,7 @@ def _row(proposal: Proposal, status: str, message: str, show_draft: bool) -> dic
 def _print(out: Output, row: dict, media: str) -> None:
     extra = f"  ({row['message']})" if row["message"] else ""
     out.line(f"{row['status']:<11} {row['kind']:<7} {row['folder']}{extra}")
-    if row["status"] in ("review", "no-match"):
+    if row["status"] in ("review", "no-match", "skipped"):
         for reason in row["reasons"][:4]:
             out.line(f"             - {reason}")
         if row.get("suggested_levels"):
@@ -321,6 +321,7 @@ def _run(args: argparse.Namespace, out: Output, media: Media) -> int:
     results = {}
     proposals: list[Proposal] = []
     guessed = 0  # notes written (or that would be) from an uncertain match
+    unreached = 0  # folders not looked up because a service could not be reached (status 'skipped', not 'no-match')
     failed = 0
     cancelled = False
     engine.phases.add("scan", scan_seconds, count=len(found.targets))
@@ -330,7 +331,7 @@ def _run(args: argparse.Namespace, out: Output, media: Media) -> int:
     why_no_guess = getattr(engine, "why_no_guess", lambda proposal: "")
 
     def handle(proposal: Proposal) -> None:
-        nonlocal failed, guessed
+        nonlocal failed, guessed, unreached
         guess = None
         unwritten = ""
         if args.include_uncertain and proposal.confidence == Confidence.UNCERTAIN:
@@ -381,6 +382,8 @@ def _run(args: argparse.Namespace, out: Output, media: Media) -> int:
             message = "; ".join(proposal.reasons[:1])
             if proposal.problems:
                 failed += 1
+            if any(p.startswith("Could not reach") or "could not reach" in p for p in proposal.problems):
+                status, unreached = "skipped", unreached + 1  # not 'not found': nothing was looked up, a rerun asks again
         else:
             status, message = "review", "uncertain: not written" + (f" ({unwritten})" if unwritten else "")
         out.record(_row(proposal, status, message, args.show_drafts))
@@ -399,14 +402,17 @@ def _run(args: argparse.Namespace, out: Output, media: Media) -> int:
 
     summary: NotesSummary = summarize(proposals, results, cancelled=cancelled)
     summary_dict = summary.to_dict()
-    summary_dict.update({"media": media.name, "has_note": len(found.skipped), "groupings": len(groupings), "dry_run": dry,
+    summary_dict.update({"skipped_unreachable": unreached, "media": media.name, "has_note": len(found.skipped), "groupings": len(groupings), "dry_run": dry,
                          "failed": failed, "from_uncertain": guessed})
     out.line("")
     out.line(
         f"{summary.total} folder(s) looked up: {summary.confident} confident, {summary.uncertain} uncertain, "
-        f"{summary.none} not found; {summary.written} written, {summary.would_write} would be written, "
+        f"{summary.none - unreached} not found; {summary.written} written, {summary.would_write} would be written, "
         f"{len(found.skipped)} already had a note."
         + (f" {len(groupings)} alphabetical grouping folder(s) skipped." if groupings else ""))
+    if unreached:
+        out.line(f"{unreached} folder(s) SKIPPED: a service could not be reached, so they were not looked up (run again, or "
+                 "use --no-musicbrainz if MusicBrainz is the one failing).")
     if guessed:
         out.line(f"{guessed} note(s) {'would be ' if dry else 'were '}written from an UNCERTAIN match (best guess, still "
                  "status: draft): look at them before you trust them.")

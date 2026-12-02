@@ -156,6 +156,10 @@ def test_network_failure_is_a_message_and_exit_1(tmp_path, capsys, services):
     code, out, err = run(capsys, "notes", str(tmp_path), "--kind", "artist")
     assert code == 1 and "Could not reach MusicBrainz" in out and "Traceback" not in out + err
     assert not list(tmp_path.rglob("*.md"))
+    # an unreachable service is "skipped", never counted as "not found"
+    assert "skipped" in out and "SKIPPED" in out and "0 not found" in out
+    code, document = run_json(capsys, "notes", str(tmp_path), "--kind", "artist")
+    assert document["skipped_unreachable"] >= 1 and {r["status"] for r in document["results"]} == {"skipped"}
 
 
 def test_ctrl_c_ends_with_130_and_keeps_what_was_written(tmp_path, capsys, services):
