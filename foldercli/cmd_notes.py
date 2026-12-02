@@ -138,6 +138,9 @@ def add_notes_parser(sub) -> None:
                              "verified match or Wikipedia has no introduction), always for every artist (slower), never. "
                              "The default is the app's Preferences (fallback unless changed)")
     parser.add_argument("--no-discogs", action="store_true", help="music: do not use Discogs even when a token is saved (= --discogs never)")
+    parser.add_argument("--no-musicbrainz", action="store_true",
+                        help="music: never ask MusicBrainz (it is slow or refusing): Discogs (with a token saved) and "
+                             "Wikipedia answer alone, and Discogs is asked for every artist")
     parser.add_argument("--no-singles", action="store_true",
                         help="music: leave the singles out of the artist note's discography (faster; also on when Preferences "
                              "says so)")
@@ -180,7 +183,8 @@ def _music(args: argparse.Namespace) -> Media:
     fetchers = make_music_fetchers(mode != "never")
     fetchers.wikipedia = not args.no_wikipedia
     engine = NotesEngine(fetchers, cache=make_cache(args), discogs_mode=mode,
-                         singles=options["singles"] and not args.no_singles)
+                         singles=options["singles"] and not args.no_singles,
+                         use_musicbrainz=not args.no_musicbrainz)
     for spec in args.link:
         folder, sep, url = spec.partition("=")
         if not sep or not folder.strip():

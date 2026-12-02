@@ -96,6 +96,15 @@ def test_no_discogs_flag_reaches_the_services(tmp_path, capsys, services):
     assert services["use_discogs"] is False
 
 
+def test_no_musicbrainz_never_asks_musicbrainz_and_uses_discogs(tmp_path, capsys, services):
+    cristina_library(tmp_path)
+    services["fetchers"] = fetchers = cristina_fetchers(with_discogs=True)
+    code, out, _ = run(capsys, "notes", str(tmp_path), "--kind", "artist", "--no-musicbrainz")
+    assert code == 0
+    assert fetchers.mb.urls == []  # not one request to MusicBrainz
+    assert fetchers.discogs is not None and "could not be reached" not in out
+
+
 def test_kind_filter_json_shape_and_show_drafts(tmp_path, capsys, services):
     ultravox_library(tmp_path)
     code, document = run_json(capsys, "notes", str(tmp_path), "--kind", "album", "--show-drafts")

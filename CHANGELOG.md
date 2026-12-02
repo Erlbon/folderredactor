@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02#01 -- notes --no-musicbrainz
+
+- **`folderredactor notes --no-musicbrainz`** (music): never asks MusicBrainz, for when it is slow or refusing
+  connections (HTTP 503, connection resets that made a run skip the rest of its folders). Discogs (with a token saved)
+  and Wikipedia answer alone; Discogs is asked for every artist, as if MusicBrainz had found nothing. Tested with
+  `tests/test_music_cli.py`.
+
 ## 2026-11-28#02 -- redactor_common 2026-11-28-01: the fixes from its code review
 
 - **redactor_common pinned to 2026-11-28-01** (was 2026-11-21-02; card 103 of the redactor_common review of
