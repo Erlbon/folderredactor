@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-02#03 -- MusicBrainz down: the run goes on; a nickname is the same artist; punctuation
+
+- **A run no longer gives up when MusicBrainz is down.** After two folders in a row it could not look up, MusicBrainz is
+  dropped for the rest of the run and the folders are looked up with Discogs (token saved) and Wikipedia; the folder that
+  was the second failure is asked again. The next Look Up / command run asks MusicBrainz again (`new_run`). With no other
+  source left the run stops early as before.
+- **A folder named differently from its tags is an artist folder when the names are related** (`Pink` holding P!nk's albums,
+  `Polly Jean Harvey` / `PJ Harvey`, `Postmodern Jukebox` / `Scott Bradlee's Postmodern Jukebox`: shared words or close
+  letters). It was "level unclear" and nothing was written; the discography match still has to verify it. An unrelated
+  name (`Compilation Box` holding Queen) stays unclear.
+- **Names that differ only in punctuation or spacing agree** (`Tatu` = `t.A.T.u.`).
+- The per-user notes cache's SQLite side files are ignored by git.
+
 ## 2026-12-02#02 -- the year suffix of a library, year-range album folders, "skipped" instead of "not found"
 
 First full-scale run over a 0 - Bands library (2026-12-02) showed three things:

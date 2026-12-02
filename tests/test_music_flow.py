@@ -224,10 +224,36 @@ def test_repeated_network_failure_stops_the_run_early(tmp_path):
         calls.append(url)
         raise urllib.error.URLError("no network")
 
-    proposals = build_proposals(list(targets(tmp_path).values()), Fetchers(mb=down, wiki=down))
+    # no other source left to go on with (Wikipedia off, no Discogs): the run stops early
+    proposals = build_proposals(list(targets(tmp_path).values()), Fetchers(mb=down, wiki=down, wikipedia=False))
     # two folders in a row failed (each one asked again: a failure is no longer remembered as an answer): the third was not even tried
     assert len(proposals) == 3 and len(calls) == 3
     assert "skipped" in proposals[2].reasons[0]
+
+
+def test_musicbrainz_down_the_run_goes_on_with_the_other_sources(tmp_path):
+    """MusicBrainz unreachable twice in a row while Wikipedia answers: it is dropped for the rest of the run and the folders
+    are looked up without it (not skipped); new_run() asks MusicBrainz again."""
+    from core.music.flow import NotesEngine
+    ultravox_library(tmp_path)
+    import urllib.error
+
+    mb_calls = []
+
+    def down(url):
+        mb_calls.append(url)
+        raise urllib.error.URLError("no network")
+
+    wiki = ultravox_fetchers().wiki
+    engine = NotesEngine(Fetchers(mb=down, wiki=wiki))
+    proposals = build_proposals(list(targets(tmp_path).values()), engine=engine)
+    assert len(proposals) == 3
+    assert not any("skipped" in (p.reasons[0] if p.reasons else "") for p in proposals)
+    assert engine.use_musicbrainz is False
+    count = len(mb_calls)
+    assert count <= 6 and not any(u for u in mb_calls[count:])  # MusicBrainz stopped being asked after the drop
+    engine.new_run()
+    assert engine.use_musicbrainz is True
 
 
 def test_progress_cancel_and_summary(tmp_path):
