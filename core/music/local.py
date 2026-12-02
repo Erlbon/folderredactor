@@ -91,12 +91,39 @@ def split_year(folder_name: str) -> tuple[str, str]:
 # their number, so they stay as they are.
 _LETTER_AHEAD = r"(?=.*[^\W\d_])"
 _NUMBERING = (
+    # '[1685 - 1750] - Johann Sebastian Bach': a life span in brackets in front of a composer's name (also '[1937 - dd]')
+    re.compile(r"^\s*\[\s*\d{4}\s*[-–—]\s*(?:\d{2,4}|dd|now|present)?\s*\]\s*(?:[-–—]\s+)?" + _LETTER_AHEAD, re.IGNORECASE),
     re.compile(r"^\s*(?:\[\s*\d[\d.]*\s*\]|\d+(?:\.\d+)*\.?)\s*[-\u2013\u2014]\s+" + _LETTER_AHEAD),
     re.compile(r"^\s*\d+(?:\.\d+)*\.\s+" + _LETTER_AHEAD),
     re.compile(r"^\s*\[\s*\d[\d.]*\s*\]\s+" + _LETTER_AHEAD),
     re.compile(r"^\s*#\s*\d+\s*[-–—.]\s+" + _LETTER_AHEAD),  # '#12 - Name'; a bare '#1 Record' is a title
 )
 _YEAR_RANGE = re.compile(r"\s*[(\[]\s*\d{4}\s*[-\u2013\u2014]\s*(?:\d{4}|dd|now|present)?\s*[)\]]\s*$", re.IGNORECASE)  # 'dd' = the library's open end: 'Pearl Jam (1990 - dd)'
+
+
+_LIFE_SPAN = re.compile(r"[\[(]\s*((?:1[0-9]|20)\d{2})\s*[-–—]\s*((?:1[0-9]|20)\d{2}|dd|now|present)?\s*[\])]", re.IGNORECASE)
+
+
+def life_span(folder_name: str) -> tuple[str, str]:
+    """('1685', '1750') from '[1685 - 1750] - Johann Sebastian Bach' or 'Joseph Haydn [1732 - 1809]'; the death year is ''
+    for the library's open end ('[1937 - dd]': a living composer). ('', '') when the name carries no life span."""
+    match = _LIFE_SPAN.search(folder_name or "")
+    if not match:
+        return "", ""
+    end = match.group(2) or ""
+    return match.group(1), end if end.isdigit() else ""
+
+
+def is_composer_name(folder_name: str) -> bool:
+    """A folder named with a life span of a person born before 1950 ('[1685 - 1750] - Johann Sebastian Bach', 'Joseph Haydn
+    [1732 - 1809]', '[1937 - dd]'): the library's way of naming a classical composer. A band's years ('Pearl Jam (1990 - dd)')
+    are later and never count."""
+    if re.match(r"\s*\d+\.\d+", folder_name or ""):  # '3.096 - Romantic (1820-1920)': a Dewey / PCDM class with its era, no person
+        return False
+    born, died = life_span(folder_name)
+    if not born or int(born) > 1950:
+        return False
+    return not died or int(died) - int(born) >= 15
 
 
 def lookup_name(folder_name: str) -> str:
@@ -229,7 +256,8 @@ _WIDE_DISC = re.compile(
 
 
 def is_year_album_name(name: str) -> bool:
-    return bool(_YEAR_ALBUM_NAME.match(name or ""))
+    # '[1685 - 1750] - Johann Sebastian Bach' is a composer's life span, not the year range of a record
+    return bool(_YEAR_ALBUM_NAME.match(name or "")) and not is_composer_name(name or "")
 
 
 def _is_year_album(folder: Path) -> bool:
@@ -595,7 +623,9 @@ def scan(
         if on_folder is not None:
             on_folder(folder)
         kind = classify_level(folder, is_root, True)
-        if above == _IN_ARTIST and kind == KIND_ARTIST:
+        if kind == KIND_GENRE and is_composer_name(folder.name):
+            kind = KIND_ARTIST  # 'Vivaldi/RV 012 .../<album by a performer>': the composer's work folders sort below the composer
+        if above == _IN_ARTIST and kind in (KIND_ARTIST, KIND_GENRE):
             # 'Big Black/Bootlegs', 'Beautiful South/Singles': a sorting folder of the artist above, no note; what is in it
             # is still the artist's (Erlend's decision 3B, 2026-11-21)
             result.skipped.append(Skipped(folder, kind, SORTING_REASON))

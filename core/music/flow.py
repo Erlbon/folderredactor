@@ -47,11 +47,11 @@ from redactor_common.core.lookups.discogs import DiscogsClient, DiscogsError, lo
 from core.music.level import (
     LEVEL_ALBUM, LEVEL_ARTIST, LEVEL_COLLECTION, LEVEL_GENRE, LEVEL_UNCLEAR, SUGGEST_ALBUM, SUGGEST_ARTIST,
     SUGGEST_COLLECTION, SUGGEST_SKIP, LevelDecision, artist_key, artist_level, is_soundtrack_like, is_various,
-    names_agree, split_collab, work_title,
+    names_agree, related_names, split_collab, work_title,
 )
 from core.music.local import (
     ALL_KINDS, KIND_ALBUM, KIND_ARTIST, KIND_GENRE, KINDS, LocalAlbum, LocalGenre, read_genre, LocalArtist, ScanResult, Skipped, Target, album_children, classify,
-    album_folder_of, fold_name, folder_layout, is_collection_name, lookup_name, is_generic_name, read_album, read_artist, scan, sidecar_for, split_year, Loader,
+    album_folder_of, fold_name, folder_layout, is_collection_name, life_span, lookup_name, is_generic_name, read_album, read_artist, scan, sidecar_for, split_year, Loader,
 )
 from core.music.match import (
     Confidence, Evaluation, album_key, decide_artist, discography_hits, era_conflict, name_similarity,
@@ -144,6 +144,10 @@ class Proposal(_Proposal):
 # Small helpers
 # ---------------------------------------------------------------------------
 
+_COMPOSER_WORDS = re.compile(r"\b(compos\w*|conductor|pianist|organist|violinist|cellist|musician|singer|songwriter|lutenist|"
+                             r"harpsichordist|guitarist|maestro|music theorist|monk|nun|troubadour|trouvère)\b", re.IGNORECASE)
+
+
 def _unique(items: Iterable[str]) -> list[str]:
     out: list[str] = []
     for item in items:
@@ -227,6 +231,19 @@ class _ArtistFound:
     hit: Optional[nmb.ArtistHit] = None
     groups: list[nmb.ReleaseGroup] = field(default_factory=list)
     discogs_hit: Optional[nd.DiscogsArtistHit] = None
+
+
+PCDM_PERIOD_ARTICLES = {  # PCDM class 3.09x (the periods of classical music) -> the English Wikipedia article
+    "3.091": "Ancient music", "3.092": "Medieval music", "3.093": "Renaissance music", "3.094": "Baroque music",
+    "3.095": "Classical period (music)", "3.096": "Romantic music", "3.097": "20th-century classical music",
+    "3.098": "Contemporary classical music",
+}
+
+
+def pcdm_period_code(folder_name: str) -> str:
+    """'3.094' from '3.094 - Baroque (1600-1750)' (also '3.094. Baroque'), '' for any other folder."""
+    match = re.match(r"\s*(3\.09[1-8])(?!\d)", folder_name or "")
+    return match.group(1) if match else ""
 
 
 @dataclass
@@ -986,7 +1003,7 @@ class NotesEngine:
                 local = read_artist(folder, self.loader)
             else:
                 local = read_artist(folder, self.loader, max_albums=self.SAMPLE_ALBUMS, files_per_album=self.SAMPLE_FILES)
-            self._levels[key] = (local, artist_level(local.name, local.albums))
+            self._levels[key] = (local, artist_level(local.name, local.albums, raw_name=folder.name))
         return self._levels[key]
 
     def _forced_resolution(self, res: _Resolution, candidate: Candidate) -> _Resolution:
@@ -1028,6 +1045,10 @@ class NotesEngine:
             proposal.reasons = list(decision.reasons)
             return proposal
         proposal.reasons = list(proposal.level_reasons)
+        if decision.composer and level == LEVEL_ARTIST and force is None:
+            attempt = self._composer_proposal(proposal, local)
+            if attempt.confidence == Confidence.CONFIDENT or any(_is_network_down(p) for p in attempt.problems):
+                return attempt  # not identified by Wikipedia: the discography match below still gets its turn
         titles = [a.titles for a in local.albums]
         years = [a.year for a in local.albums]
         collab = split_collab(local.name)
@@ -1198,6 +1219,60 @@ class NotesEngine:
         proposal.sources = sources
         return proposal
 
+    def _composer_proposal(self, proposal: Proposal, local: LocalArtist) -> Proposal:
+        """A classical composer folder ('[1685 - 1750] - Johann Sebastian Bach'): the albums are by performers, so no
+        discography can identify the composer. Wikipedia does: the article must name the composer (a music word in its lead,
+        the name related to the folder's) AND carry the life span of the folder name (born year, died year) in its lead. Those
+        two together make it confident; anything less is a candidate for a person to look at."""
+        born, died = life_span(local.folder.name)
+        name = local.name
+        proposal.confidence = Confidence.UNCERTAIN
+        if not self.fetchers.wikipedia:
+            proposal.reasons.append("composer folder: Wikipedia is switched off, nothing to identify the composer with")
+            return proposal
+        notes: list[str] = []
+        try:
+            page = self._find_composer_page(name, born, died, notes)
+        except wp.WikipediaError as exc:
+            proposal.problems.append(str(exc))
+            return proposal
+        if page is None:
+            proposal.reasons.append(f"no Wikipedia article about the composer '{name}' ({born}-{died}) was found and verified")
+            proposal.reasons += notes
+            return proposal
+        title = wp.strip_parenthetical(page.title)
+        proposal.confidence = Confidence.CONFIDENT
+        proposal.reasons.append(f"Wikipedia: '{page.title}' (found by {page.via}); its lead names the life span {born}-{died}")
+        proposal.note_text = render_artist_note(
+            name=title, years=f"{born}-{died}" if died else f"{born}-", genres=[], links=[page.url] if page.url else [],
+            intro=wp.trim_extract(page.extract), facts=[], discography=[],
+            footer=[note_text.wikipedia_credit(page.title)])
+        proposal.title = title
+        proposal.sources = ["wikipedia"]
+        return proposal
+
+    def _find_composer_page(self, name: str, born: str, died: str, notes: list[str]) -> Optional["wp.Page"]:
+        seen: set[str] = set()
+        for query in (f"{name} (composer)", name, f"{name} composer"):
+            for hit in wp.search_titles(query, self._wiki, limit=5):
+                if hit.title in seen or len(seen) >= 6:
+                    continue
+                seen.add(hit.title)
+                page = wp.usable(wp.get_summary(hit.title, self._wiki))
+                if page is None:
+                    continue
+                head = f"{page.description}. {page.extract[:900]}"
+                if not _COMPOSER_WORDS.search(head):
+                    continue
+                if not related_names(name, wp.strip_parenthetical(page.title)):
+                    continue
+                if born and born not in head or died and died not in head:
+                    notes.append(f"'{page.title}' does not carry the life span {born}-{died} in its lead")
+                    continue
+                page.via = "search (name and life span verified)"
+                return page
+        return None
+
     # -- album notes --------------------------------------------------------------------------------------
 
     # -- genre and collection notes (about.md) --------------------------------------------------------------
@@ -1211,6 +1286,22 @@ class NotesEngine:
                                   else "folders that hold artist folders below it"]
         proposal.level_reasons.append(_layout_reason(proposal.layout))
         return self._genre_like(proposal, local.name, genres)
+
+    def _period_page(self, folder_name: str, proposal: Proposal) -> Optional["wp.Page"]:
+        """The Wikipedia article of a PCDM period folder ('3.094 - Baroque (1600-1750)'): the period's NAME is no search term
+        ('Romantic' finds the poetry, 'Contemporary' a kind of Christian music), so the PCDM code names the article."""
+        title = PCDM_PERIOD_ARTICLES.get(pcdm_period_code(folder_name), "")
+        if not title or not self.fetchers.wikipedia:
+            return None
+        try:
+            page = wp.usable(wp.get_summary(title, self._wiki))
+        except wp.WikipediaError as exc:
+            proposal.problems.append(str(exc))
+            return None
+        if page is not None:
+            page.via = f"the PCDM code {pcdm_period_code(folder_name)}"
+            proposal.level_reasons.append(f"PCDM period {pcdm_period_code(folder_name)}: Wikipedia's '{page.title}'")
+        return page
 
     def _collection_proposal(self, proposal: Proposal, local: LocalArtist, genres: Optional[list[str]] = None) -> Proposal:
         """A folder found (from the tags / its name) to be a collection, not an artist: it gets about.md and each
@@ -1300,6 +1391,9 @@ class NotesEngine:
         name which one. Never written in a batch run when uncertain."""
         proposal.reasons = list(proposal.level_reasons)
         explicit = [g.strip() for g in (genres or self._genre_override(proposal.folder)) if g and g.strip()]
+        if link_page is None and not explicit:  # a PCDM period folder ('3.094 - Baroque') is named by its code, not its word
+            link_page = self._period_page(proposal.folder.name, proposal)
+        proposal.reasons = list(proposal.level_reasons)
         covered = list(dict.fromkeys(explicit)) if explicit else [name]
         found, failed = [], []
         if link_page is not None:                                # a pasted article: used as it is, named by its own title
@@ -1899,7 +1993,7 @@ def artist_folder_above(album_folder: Path, loader: Optional[Loader] = None) -> 
     if classify(parent) != KIND_ARTIST:
         return None
     local = read_artist(parent, loader)
-    return parent if artist_level(local.name, local.albums).level == LEVEL_ARTIST else None
+    return parent if artist_level(local.name, local.albums, raw_name=parent.name).level == LEVEL_ARTIST else None
 
 
 def artist_folder_of_file(file: str | os.PathLike, loader: Optional[Loader] = None) -> Path:
