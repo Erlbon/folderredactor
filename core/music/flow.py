@@ -1240,9 +1240,11 @@ class NotesEngine:
             proposal.reasons.append(f"no Wikipedia article about the composer '{name}' ({born}-{died}) was found and verified")
             proposal.reasons += notes
             return proposal
-        title = wp.strip_parenthetical(page.title)
+        title = name  # the library's own spelling of the name stays the title; Wikipedia's is only the source and link
         proposal.confidence = Confidence.CONFIDENT
         proposal.reasons.append(f"Wikipedia: '{page.title}' (found by {page.via}); its lead names the life span {born}-{died}")
+        if wp.strip_parenthetical(page.title) != name:
+            proposal.reasons.append(f"the note keeps the folder's spelling '{name}'; Wikipedia calls the composer '{wp.strip_parenthetical(page.title)}'")
         proposal.note_text = render_artist_note(
             name=title, years=f"{born}-{died}" if died else f"{born}-", genres=[], links=[page.url] if page.url else [],
             intro=wp.trim_extract(page.extract), facts=[], discography=[],
@@ -1253,7 +1255,12 @@ class NotesEngine:
 
     def _find_composer_page(self, name: str, born: str, died: str, notes: list[str]) -> Optional["wp.Page"]:
         seen: set[str] = set()
-        for query in (f"{name} (composer)", name, f"{name} composer"):
+        words = name.split()
+        short = f"{words[0]} {words[-1]}" if len(words) > 2 else ""  # 'Jakob Eberst Offenbach' -> 'Jakob Offenbach'
+        queries = [f"{name} (composer)", name, f"{name} composer"]
+        if short:
+            queries += [f"{short} (composer)", f"{words[-1]} (composer)"]  # the verification below keeps namesakes out
+        for query in queries:
             for hit in wp.search_titles(query, self._wiki, limit=5):
                 if hit.title in seen or len(seen) >= 6:
                     continue

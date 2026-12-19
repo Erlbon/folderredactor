@@ -104,6 +104,18 @@ def test_composer_is_confident_when_the_article_carries_the_life_span(tmp_path):
     assert "title: Johann Sebastian Bach" in p.note_text and "years: 1685-1750" in p.note_text and "late Baroque" in p.note_text
 
 
+def test_composer_note_keeps_the_folder_spelling_as_title(tmp_path):
+    bach_library(tmp_path, folder="[1685 - 1750] - Johan Sebastian Bach")  # the library spells it differently
+    fetchers = wiki_fetchers(
+        (r"search/title\?q=Johan\+Sebastian\+Bach", {"pages": [{"title": "Johann Sebastian Bach", "description": "German composer"}]}),
+        (r"page/summary/Johann_Sebastian_Bach", BACH_PAGE))
+    p = one_proposal(tmp_path, fetchers)
+    assert p.confidence == Confidence.CONFIDENT
+    assert "title: Johan Sebastian Bach" in p.note_text and "title: Johann Sebastian Bach" not in p.note_text
+    assert "wikipedia.org/wiki/Johann_Sebastian_Bach" in p.note_text  # the source still names Wikipedia's page
+    assert any("keeps the folder's spelling" in r for r in p.reasons)
+
+
 def test_composer_with_the_wrong_years_is_not_written(tmp_path):
     bach_library(tmp_path)
     fetchers = wiki_fetchers(

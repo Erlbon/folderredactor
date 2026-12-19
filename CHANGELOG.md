@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-19#01 -- a composer note keeps the folder's spelling
+
+First check of the composer notes (2026-12-02 run): the notes had taken Wikipedia's spelling of the name, replacing the library's own (`Sergei Vasilievich Rachmaninov` became `Sergei Rachmaninoff`).
+
+- **The note title is the folder's name.** Wikipedia only identifies the composer; its page stays the link and the credit, and the reason
+  line says when its title differs from the folder's. The library's spelling is the user's choice, valid variants included.
+- **Longer names are searched shorter too.** `Jakob Eberst Offenbach` found nothing under the full name; the first and last word, and the
+  last name alone, are tried as well (the life span and name checks still keep namesakes out).
+
 ## 2026-12-11#01 -- the erlbon logo in the About box
 
 - **The About box has a bottom row**: "made by erlbon" on the left and the erlbon logo in the right corner. Both open
