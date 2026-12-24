@@ -62,6 +62,7 @@ class PreferencesDialog(OwnedDialog):
         self.notes_debug_check.setChecked(notes_settings.debug_log_enabled())
         debug_row.addWidget(self.notes_debug_check)
         self.delete_debug_button = QPushButton("Delete Log")
+        self.delete_debug_button.setToolTip("Delete the log file for good. It does not go to the Recycle Bin.")
         self.delete_debug_button.setEnabled(notes_debug.log_exists())
         self.delete_debug_button.clicked.connect(self._on_delete_debug_log)
         debug_row.addWidget(self.delete_debug_button)
@@ -91,7 +92,7 @@ class PreferencesDialog(OwnedDialog):
         isfdb_row = QHBoxLayout()
         isfdb_row.addWidget(QLabel("ISFDB database:"))
         self.isfdb_edit = QLineEdit(book_settings.isfdb_path())
-        self.isfdb_edit.setPlaceholderText("isfdb.db, built in epubredactor (Tools > ISFDB Database)")
+        self.isfdb_edit.setPlaceholderText("isfdb.db, made in the EPUB Redactor (Tools > ISFDB Database)")
         self.isfdb_edit.setToolTip("Book lists and series order for science fiction, fantasy and horror authors. Without "
                                    "it, Open Library gives the book lists.")
         isfdb_row.addWidget(self.isfdb_edit, 1)

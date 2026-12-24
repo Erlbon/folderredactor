@@ -25,7 +25,7 @@ from redactor_common.core.local_db import LocalDatabase, LocalDatabaseError, fts
 
 BOOK_TYPES = ("NOVEL", "COLLECTION", "OMNIBUS")  # an author's own books; anthologies are other people's stories
 MAX_ROWS = 3000  # one author's works: Asimov has about 500 parents; the variants are many more
-KIND = "an ISFDB lookup database built by epubredactor (Tools > ISFDB Database)"
+KIND = "an ISFDB lookup database made in the EPUB Redactor (Tools > ISFDB Database)"
 
 
 class IsfdbError(LocalDatabaseError):
@@ -71,7 +71,7 @@ class IsfdbBooks:
     def __init__(self, path: str):
         self.db = open_cached(path, _Database)
         if not self.db.has_fts:
-            raise IsfdbError("This ISFDB database has no full-text index: rebuild it in epubredactor (Tools > ISFDB Database).")
+            raise IsfdbError("This ISFDB database has no full-text index: rebuild it in the EPUB Redactor (Tools > ISFDB Database).")
 
     def _rows(self, author: str, title_words: str = "") -> list[tuple]:
         author_match = fts_match_string(author, prefix=False)

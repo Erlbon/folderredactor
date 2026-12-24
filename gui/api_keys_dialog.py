@@ -38,7 +38,8 @@ class ApiKeysDialog(OwnedDialog):
             f'(films and series). Both are free: Discogs under <a href="{TOKEN_HELP_URL}">Settings &gt; '
             f'Developers</a>, TMDB under <a href="{TMDB_HELP_URL}">Settings &gt; API</a>. MusicBrainz and Wikipedia '
             "need no key. Keys are kept in your system's credential store, not in a settings file, and are shared by "
-            "the Redactors: a key saved here is the key for every Redactor that uses it."
+            "the Redactors: a key saved here is the key for every Redactor that uses it. Remove takes the key away from all "
+            "of them."
         )
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)

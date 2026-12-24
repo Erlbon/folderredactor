@@ -94,12 +94,12 @@ def add_notes_parser(sub) -> None:
                     "from MusicBrainz, Wikipedia and Discogs, checked against the albums really in the folder; for video "
                     "series.md / about.md from TMDB and Wikipedia, checked against the seasons and episodes in the "
                     "folder. A report unless --write is given; --write writes only the confident matches "
-                    "(status: draft) and never overwrites an existing note.",
+                    "(status: draft). A folder that already has a note is left alone, unless you add --update.",
     )
     parser.add_argument("paths", nargs="+", metavar="PATH",
                         help="a library, artist, album, series or film folder (or music / video files, wildcards)")
     parser.add_argument("--media", choices=("auto", MUSIC, VIDEO), default="auto",
-                        help="music or video; auto (the default) tells them apart by the file names in the first PATH")
+                        help="music or video; auto (the default) tells them apart by the file names in each PATH")
     parser.add_argument("-R", "--no-recurse", action="store_true", help="look only at the folders named, not the folders below them")
     parser.add_argument("--kind", type=kind_words, metavar="KIND", default=None,
                         help="which notes. Music: artist (the default: fast, no album lookups at all), album, genre "
@@ -109,13 +109,13 @@ def add_notes_parser(sub) -> None:
     parser.add_argument("--update", action="store_true",
                         help="also list the notes made by an older version of this program (stamped, an older format, "
                              "nobody edited them) and, with --write, replace ONLY those (the old note goes to the Recycle "
-                             "Bin; on a network drive there is no Recycle Bin and the old note is kept). Notes edited by a "
+                             "Bin; a network drive or a USB stick has no Recycle Bin, and the old note is kept). Notes edited by a "
                              "person or not made by this program are never replaced; the one change made to them (music, "
                              "--kind genre) is the `layout:` line added to the front matter of an about.md that lacks it, "
                              "every other line kept")
     parser.add_argument("--update-legacy", action="store_true",
-                        help="with --update --write: ALSO replace the notes of the first versions (no stamp, so it cannot be "
-                             "known whether they were edited; still the Recycle Bin, still never an edited or foreign note)")
+                        help="with --update --write: ALSO replace the notes of the first versions. They have no stamp, so the "
+                             "program cannot know if a person edited them. The old notes go to the Recycle Bin")
     parser.add_argument("--link", action="append", default=[], metavar="FOLDER=URL",
                         help="music: the right page for a folder the search does not find: --link \"Leningrad=https://en."
                              "wikipedia.org/wiki/Leningrad_(band)\" (FOLDER is its name, with or without numbering, or its "

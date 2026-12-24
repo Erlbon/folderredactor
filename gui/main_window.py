@@ -43,7 +43,7 @@ from redactor_common.gui.about_dialog import AboutDialog, ChangelogDialog, Credi
 from redactor_common.gui.command_palette import add_command_palette
 from redactor_common.gui.history_dialog import HistoryDialog
 from redactor_common.gui.menu_builder import MenuAction, Separator, Submenu
-from redactor_common.gui.notes_review_dialog import open_in_system
+from redactor_common.gui.notes_review_dialog import RECYCLE_NOTE, open_in_system
 from redactor_common.gui.progress import run_busy
 from redactor_common.gui.standard_menus import (
     KEY_COMMAND_PALETTE, KEY_EXIT, AppMenu, StandardMenuSpec, build_standard_menu_bar, get_action_registry,
@@ -61,12 +61,15 @@ MENU_NOTES = "&Notes"
 LOOK_UP_KEY = "Ctrl+L"
 WRITE_TICKED_KEY = keys.APPLY  # Ctrl+Return
 NEXT_WAITING_KEY = "F8"
-SCAN_TOOLTIP = ("Which folders below the selected one still need a note: the tree opens down to each of them, with a count "
-                "after every folder above them. Look Up's rules and the kinds ticked under Look Up Options. Nothing is "
-                "looked up or written")
+SCAN_TOOLTIP = ("Shows which folders below the selected one still need a note. The tree opens down to each of them, with a "
+                "count after every folder above them. It uses the kinds ticked under Look Up Options. Nothing is looked up "
+                "or written")
 EDIT_NOTE_KEY = "F4"
 VIEW_KEYS = ("Ctrl+1", "Ctrl+2", "Ctrl+3")
-UPDATE_QUESTION = "Replace {n} made by an older version?\n\n{recycle}"
+UPDATE_QUESTION = "Replace {n} made by an older version?"
+LAYOUT_QUESTION = "Add the layout: line to {n}? Every other line stays as it is."
+SAVE_QUESTION = ("Save the changes to the note first?\n\nSave puts the old text in the Recycle Bin. Discard loses your "
+                 "changes.")
 
 
 class _EngineStandIn:
@@ -322,7 +325,7 @@ class MainWindow(QMainWindow):
                                keywords="scan left missing notes count which folders remain"),
                     Submenu("Look Up &Options", option_items),
                     MenuAction("cancel_look_up", "&Cancel Look Up", self._on_cancel_look_up,
-                               tooltip="Stop after the folder in hand (the drafts so far stay), or stop a scan"),
+                               tooltip="Stop after the current folder (the drafts so far stay), or stop a scan"),
                     Separator(),
                     MenuAction("write_ticked", "&Write Ticked Notes", self._on_write_ticked, shortcut=WRITE_TICKED_KEY),
                     MenuAction("write_this", "Write T&his Note", self._on_write_this,
@@ -338,16 +341,16 @@ class MainWindow(QMainWindow):
                     MenuAction("untick_all", "&Untick All", self._on_untick_all),
                     Separator(),
                     MenuAction("edit_note", "&Edit Note", self._on_edit_note, shortcut=EDIT_NOTE_KEY,
-                               tooltip="Edit the selected folder's note in the pane; Save writes it (it then reads as "
-                                       "edited by you, and Look Up leaves it alone)"),
+                               tooltip="Edit the selected folder's note in the pane. Save puts the old text in the "
+                                       "Recycle Bin. The note then reads as edited by you, and Look Up leaves it alone"),
                 ]),
             ],
             tools=standard_tools_items(
                 preferences=self._on_open_preferences,
                 api_keys=self._on_open_api_keys,
                 app_settings=[MenuAction("clear_lookup_cache", "&Clear Lookup Cache", self._on_clear_lookup_cache,
-                                         tooltip="Forget the saved lookup replies, so the next run asks TMDB and "
-                                                 "Wikipedia again")],
+                                         tooltip="Forget the saved lookup answers, so the next run asks the "
+                                                 "services again")],
                 history=self._on_open_history,
             ),
             help=standard_help_items(
@@ -455,7 +458,7 @@ class MainWindow(QMainWindow):
         self._shown = ""
         self.tree.set_root(folder)
         settings.add_recent_folder(folder)
-        kind = {"music": "a music library", "video": "a video library"}.get(self.library_media, "music or video: cannot tell")
+        kind = {"music": "a music library", "video": "a video library"}.get(self.library_media, "not clearly music or video")
         self.status_bar.showMessage(f"Opened {folder} ({kind})")
         self.progress_label.setText("")
         self._update_buttons()
@@ -503,7 +506,7 @@ class MainWindow(QMainWindow):
             return
         if self.pane.is_modified():
             answer = QMessageBox.question(
-                self, "Edit Note", "Save the changes to the note first?",
+                self, "Edit Note", SAVE_QUESTION,
                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Save)
             if answer == QMessageBox.StandardButton.Cancel:
@@ -667,7 +670,7 @@ class MainWindow(QMainWindow):
     def _on_cancel_look_up(self) -> None:
         if self._lookup_running:
             self.worker.cancel()
-            self.progress_label.setText("Cancelling after the folder in hand…")
+            self.progress_label.setText("Cancelling after the current folder…")
         elif self._scan_running:
             self.worker.cancel()
             self.progress_label.setText("Cancelling the scan…")
@@ -789,7 +792,7 @@ class MainWindow(QMainWindow):
             return
         self.session.replace(index, proposal)
         self.status_bar.showMessage(f"{proposal.folder.name}: " + ("draft ready." if proposal.writable else
-                                                                    "still no draft from that."))
+                                                                    "no draft could be made from that."))
         self._sync_folder(str(proposal.folder))
 
     def _on_rebuild_failed(self, key: str, message: str, is_link: bool) -> None:
@@ -858,8 +861,11 @@ class MainWindow(QMainWindow):
         if not updates:
             return True
         n = len(updates)
-        recycle = self.pane.strip.hooks.recycle_note if self.pane.strip is not None else ""
-        text = UPDATE_QUESTION.format(n=f"{n} note" + ("s" if n != 1 else ""), recycle=recycle)
+        recycle = self.pane.strip.hooks.recycle_note if self.pane.strip is not None else RECYCLE_NOTE
+        amended = sum(1 for i in updates if getattr(i.proposal, "amend", False))  # only a line is added, maybe to a person's note
+        text = " ".join(question.format(n=f"{count} note" + ("s" if count != 1 else ""))
+                        for question, count in ((UPDATE_QUESTION, n - amended), (LAYOUT_QUESTION, amended)) if count)
+        text += f"\n\n{recycle}"
         legacy = sum(1 for i in updates if i.proposal.old_state.kind == STATE_LEGACY)
         if legacy:
             text += (f"\n\n{legacy} of them {'was' if legacy == 1 else 'were'} made by the first versions: it cannot be "
@@ -1109,14 +1115,15 @@ class MainWindow(QMainWindow):
         if not waiting:
             return True
         answer = QMessageBox.question(
-            self, what, f"{waiting} ticked note{'s have' if waiting != 1 else ' has'} not been written. Go on anyway?",
+            self, what, f"{waiting} ticked note{'s have' if waiting != 1 else ' has'} not been written. If you go on, you "
+                        "lose the drafts. No note on disk is changed. Go on?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes
 
     def closeEvent(self, event) -> None:  # noqa: N802 -- Qt override
         if self.pane.is_modified():
             answer = QMessageBox.question(
-                self, "Edit Note", "Save the changes to the note first?",
+                self, "Edit Note", SAVE_QUESTION,
                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Save)
             if answer == QMessageBox.StandardButton.Cancel or (

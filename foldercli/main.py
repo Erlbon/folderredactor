@@ -25,7 +25,7 @@ PROG = "folderredactor"
 
 build_parser, main = make_main(
     PROG, APP_VERSION,
-    "The Folder Redactor on the command line: folder notes and folder-tree clean-up for media libraries.",
+    "The Folder Redactor on the command line: Markdown notes for the folders of a media library.",
     [cmd_notes.add_notes_parser],
     commands=COMMANDS,
 )

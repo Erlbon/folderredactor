@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-24#01 -- plain English in Help > About and in the messages
+
+- **Help > About is written again** in short, plain sentences. It now also describes book and comic notes, and it has a
+  warning before each step that replaces a note.
+- **The questions say what happens to your notes.** This is new for unsaved changes in a note and for drafts that are
+  not written. When Write only adds the `layout:` line to a note, the question now says that.
+- **Messages are clearer.** They say that a USB stick has no Recycle Bin, like a network drive. **Delete Log** and
+  **API Keys** say what is removed. Notes about comics no longer show internal numbers.
+- The help of the `notes` command says that `--update` is the only way to replace an older note.
+
 ## 2026-12-19#01 -- a composer note keeps the folder's spelling
 
 First check of the composer notes (2026-12-02 run): the notes had taken Wikipedia's spelling of the name, replacing the library's own (`Sergei Vasilievich Rachmaninov` became `Sergei Rachmaninoff`).
@@ -65,8 +75,8 @@ First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
 
 ## 2026-11-28#02 -- redactor_common 2026-11-28-01: the fixes from its code review
 
-- **redactor_common pinned to 2026-11-28-01** (was 2026-11-21-02; card 103 of the redactor_common review of
-  2026-11-27, Later until now). It brings the review's fixes for files at risk (a cross-volume move compares every
+- **redactor_common pinned to 2026-11-28-01** (was 2026-11-21-02). It brings the fixes of its code review for files at risk
+  (a cross-volume move compares every
   byte before the original goes to the Recycle Bin; the undo log never writes over a file it could not read), crashes
   and wrong results, and the release and update tools. Also MusicBrainz retries when it is busy, and Discogs and
   MusicBrainz find compilations tagged with a series name.
@@ -75,25 +85,25 @@ First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
 
 ## 2026-11-28#01 -- Look Up for books and comics; a magazine run split by year is one series
 
-- **Look Up now works on a books library** (plan step 17, Erlend's D27-D31): `author.md` with the biography and the
+- **Look Up now works on a books library**: `author.md` with the biography and the
   books grouped by series, then the other books; `series.md` in reading order; a genre's `about.md` with a short
   Wikipedia paragraph. Book lists come from the local ISFDB database when the author is in it (Preferences > Look Up:
   books), else from Open Library. Single books get no note.
-- **Look Up now works on a comics library** (plan step 18, D32, D34-D36). The notes come from the comics' own
-  `ComicInfo.xml` and the folder names only: no Comic Vine and no Bedetheque (Erlend, 2026-11-21, D33 changed).
+- **Look Up now works on a comics library**. The notes come from the comics' own
+  `ComicInfo.xml` and the folder names only: no Comic Vine and no Bedetheque.
   `series.md` has the years from the folder name, the credits, publisher and genres from ComicInfo, and an album list
   when the series has fewer than 100 albums. A publisher, country or `_grouping` gets an `about.md` with its years and a
   Wikipedia paragraph: English first, then the country folder's language. With no page it gets the title and years only.
   Only `.cbz` files are opened; `.cbr` and `.cb7` are known by their file names.
 - Look Up Options has ticks for the book and comic kinds, and Scan for Notes follows them for books and comics too.
-- **A magazine run split by year folders is one series** (Erlend's A, item 8): `Robbedoes (1938-2005)/1943 (35 issues)`
+- **A magazine run split by year folders is one series**: `Robbedoes (1938-2005)/1943 (35 issues)`
   and the 23 other runs like it get one `series.md`; the year folders get none.
 
 ## 2026-11-21#09 -- A small country follows the countries beside it
 
 - **Serbian, Swiss and Croatian are groupings now,** with their publishers and series below. They have a few loose
   albums next to creator folders and publishers without an underscore, so they looked like one series with extras.
-- The rule (Erlend's B, 2026-11-21): a folder with loose comics and two or more folders of comics is a grouping when most
+- The rule: a folder with loose comics and two or more folders of comics is a grouping when most
   of the folders beside it (at least three) are groupings. A series with one `Hors série` or `Annuals` folder stays a
   series whatever is beside it (`_Spirou/Spirou Et Fantasio` among `Robbedoes` and `Spirou`).
 - Re-scan of all 18 EU countries: only those three changed; the other 15 are as in 2026-11-21#08.
@@ -105,7 +115,7 @@ First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
   series with everything inside it, so `59481 - Norwegian` was one "series" and its publishers and 30 series vanished.
 - Now an underscore folder (`_Egmont`, `_Semic`) is always a grouping, and so is a folder with loose comics whose folders
   are mostly groupings (underscore folders, or folders of series). Their loose comics get no note until they are filed in
-  a series folder. A series with an `Annuals` or `Extras` folder of comics stays one series (Erlend, 2026-11-21).
+  a series folder. A series with an `Annuals` or `Extras` folder of comics stays one series.
 - Re-scan of all 18 EU countries: 15 come out with their publishers and series. Serbian, Swiss and Croatian are still one
   series each: their few folders are creators and publishers without an underscore, so the rule does not reach them.
 
@@ -117,7 +127,7 @@ First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
 - A folder with books lying loose in it is now a genre when most of the folders in it are named like authors
   (`Surname, Given`), or are sub-genres full of such folders (`LitRPG/Isekai`). The loose books get no note. Only
   author-named folders count, so the rule is for fiction: non-fiction subject folders (`Physics`, `History`) are
-  judged as before (Erlend, 2026-11-21).
+  judged as before.
 - Re-scan of eight fiction genres (Fantasy, Romance, Classics, LitRPG, Crime, Western, Humour, Plays): every author,
   series and genre at its right level; Western, Humour and Plays unchanged.
 
@@ -129,8 +139,7 @@ First full-scale run over a 0 - Bands library (2026-12-02) showed three things:
 
 ## 2026-11-21#05 -- Music levels fixed from a scan of the real share
 
-Scan on five letters of `0 - Bands` (R, Q, B, I, Y) showed four kinds of misreads. Fixed by Erlend's decisions 1A, 2C,
-3B and 4B:
+Scan on five letters of `0 - Bands` (R, Q, B, I, Y) showed four kinds of misreads. They are fixed:
 
 - **A letter folder is never an artist.** Started at `0 - Bands/R`, Scan wanted an `artist.md` for "R". A letter,
   digit, `#` or range folder in which most folders are artists is now a grouping, even when a few bands in it keep
@@ -214,7 +223,7 @@ Scan on five letters of `0 - Bands` (R, Q, B, I, Y) showed four kinds of misread
 
 ## 2026-11-10#01 -- One window: the library tree and the note pane
 
-The window review of 2026-11-10 (`docs/ui-review-2026-11-10.md`), as Erlend answered it.
+The window review of 2026-11-10 (`docs/ui-review-2026-11-10.md`).
 
 - **No separate notes window any more.** The library is a tree on the left; the note of the selected folder is
   always open on the right. The "which folder?" question, the locked progress window, the review window with its two
@@ -354,8 +363,8 @@ written for that.
 - **Notes > Create Notes works for music libraries**: artist, album and genre / collection notes, with mp3redactor's
   "What to create" choices (artist notes only at first). The window works out from the library's file names whether it
   is music or video (when it cannot tell: the kind used last time, else it asks).
-- **The review page is mp3redactor's**, now redactor_common's shared page (Erlend, 2026-11-06: the template for every
-  media type). Video gets it too: the list never jumps after a pick (rows update in place, the scroll position stays), a
+- **The review page is mp3redactor's**, now redactor_common's shared page: the template for every
+  media type. Video gets it too: the list never jumps after a pick (rows update in place, the scroll position stays), a
   line under the list says why a row cannot be ticked, notes from the first versions are flagged, and a candidate that
   cannot be used says why.
 - **Music's extras on that page**: Build this folder as (artist, album, genre / collection, skip), Look up by link
@@ -373,7 +382,7 @@ written for that.
 - **The music engine moved from mp3redactor** (`core/music/flow.py`, with its request cache, phase timer, time
   estimates and review rules): artist, album, genre and collection notes from MusicBrainz, Wikipedia and Discogs,
   verified by the albums really in the folder. No menu or command runs it yet: the music review page and the music
-  side of Notes > Create Notes and `notes` follow (plan steps 9-10).
+  side of Notes > Create Notes and `notes` follow.
 - **One engine core for every media type** (`core/notes_engine.py`): music and video now run, write, record in History
   and undo through the same functions, and ask Wikipedia at one pace together. What a media type's engine must
   provide is written down there.
@@ -383,14 +392,14 @@ written for that.
 - Music and video share one lookup cache file; `[notes.music] kinds` remembers which music notes to make (artist notes
   by default).
 - Tests: mp3redactor's ~190 engine tests moved with the engine and pass on files of this app's own (MP3 mostly); its
-  tests of the review page and the command line follow with those (steps 9-10).
+  tests of the review page and the command line follow with those.
 
 ## 2026-11-06#02 -- Music notes: the modules moved from mp3redactor, every format read (plan steps 6-7)
 
 - **The music notes' modules moved from mp3redactor** into `core/music/`: the folder levels (artist, album, genre,
   collections, alphabetical groupings), the title normaliser ('Seven' = '7'), match scoring, the artist test, 'Look up by
   link', the MusicBrainz and Discogs reads, the note text and 'What is in this folder'. Unchanged apart from their names.
-  No menu or command uses them yet: the engine and the review page follow (plan steps 8-9).
+  No menu or command uses them yet: the engine and the review page follow.
 - **Every common music format is read**, not only MP3: FLAC, M4A (AAC and ALAC), Ogg Vorbis and Opus, through mutagen
   (`core/music/tags.py`), with the cover inside the file in each format. An MP3 whose audio is damaged still gives its tags.
   Checked on files ffmpeg encoded and tagged, as well as on the tests' own.
