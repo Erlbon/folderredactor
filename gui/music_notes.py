@@ -46,8 +46,8 @@ LINK_PLACEHOLDER = "Paste a Wikipedia, MusicBrainz or Discogs link (or a MusicBr
 GENRE_LINK_PLACEHOLDER = "Paste the Wikipedia article about the genre"
 GENRE_LINK_ONLY = ("For a genre or collection folder paste the Wikipedia article about the genre "
                    "(a link like https://en.wikipedia.org/wiki/Ska_punk).")
-RECYCLE_NOTE = ("The old note goes to the Recycle Bin. You can restore it from the Recycle Bin. On a network drive there is "
-                "no Recycle Bin: the update is refused and the old note stays.")
+RECYCLE_NOTE = ("The old note goes to the Recycle Bin. You can restore it from the Recycle Bin. A network drive or "
+                "a USB stick has no Recycle Bin: there the update is refused and the old note stays.")
 
 
 # ---- the review page's music extras -------------------------------------------------------------------------------------

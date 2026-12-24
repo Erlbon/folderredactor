@@ -272,6 +272,38 @@ def test_moving_away_from_an_unsaved_edit_asks_first(window, lib, boxes, recycle
     assert "Old words." in (folder / "artist.md").read_text(encoding="utf-8")
 
 
+def test_a_draft_that_arrives_during_an_edit_keeps_the_text_and_shows_after_cancel(window, lib, boxes, recycle_bin, monkeypatch):
+    folder = lib / "Theirs"
+    folder.mkdir()
+    (folder / "artist.md").write_text("# Theirs\n\nOld words.\n", encoding="utf-8")
+    open_library(window, lib)
+    select(window, folder)
+    window.pane.start_edit()
+    window.pane.raw.setPlainText("# Theirs\n\nNot saved yet.\n")
+    window._sync_folder(str(folder))  # what an arriving Look Up draft and Edit > Undo do
+    assert window.pane.is_editing() and "Not saved yet." in window.pane.raw.toPlainText()
+    shown = []
+    monkeypatch.setattr(window, "_show_current", lambda: shown.append(window._shown))
+    click(window.pane.cancel_edit_button)
+    assert not window.pane.is_editing() and len(shown) == 1
+
+
+def test_the_write_question_tells_a_replaced_note_from_an_added_layout_line(window, boxes):
+    from types import SimpleNamespace
+
+    def item(amend):
+        return SimpleNamespace(proposal=SimpleNamespace(is_update=True, amend=amend, old_state=SimpleNamespace(kind="edited")))
+
+    window.session.items = [item(False), item(True), item(True)]
+    assert not window._confirm_updates([0, 1, 2])  # answered No
+    text = boxes[-1][1]
+    assert "Replace 1 note made by an older version?" in text and "Add the layout: line to 2 notes?" in text
+    assert "Recycle Bin" in text  # also when no draft was looked at yet (no Match strip)
+    window._confirm_updates([1])
+    assert "older version" not in boxes[-1][1]
+    window.session.items = []
+
+
 def test_undo_takes_back_the_last_note_written_with_history_on(window, lib, boxes, recycle_bin):
     history.set_history_enabled(True)
     ultravox_library(lib, with_quartet=False)

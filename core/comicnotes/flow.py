@@ -170,7 +170,7 @@ class NotesEngine:
                 folder, series=title)
         lines: list[str] = []
         if years_run:
-            proposal.reasons.append(f"a run split into {len(years_run)} year folders: no album list (D32B)")
+            proposal.reasons.append(f"a run split into {len(years_run)} year folders: no album list")
             if not years:
                 first, last = folder_title(years_run[0].name), folder_title(years_run[-1].name)
                 years = first if first == last else f"{first}-{last}"
@@ -179,7 +179,7 @@ class NotesEngine:
             if total < ALBUM_LIST_MAX:
                 lines = [album_line(a.title, a.year, a.number) for a in found.albums]
             else:
-                proposal.reasons.append(f"{total} albums: no album list (D32B: fewer than {ALBUM_LIST_MAX} only)")
+                proposal.reasons.append(f"{total} albums: no album list (a list is made for fewer than {ALBUM_LIST_MAX})")
             if not years and found.first_year:
                 years = found.first_year if found.first_year == found.last_year else f"{found.first_year}-{found.last_year}"
                 proposal.reasons.append("the years are those of the albums in the folder, not of the whole series")
@@ -245,7 +245,7 @@ class NotesEngine:
                     proposal.reasons.append(f"Wikipedia ({lang}): {page.title}, found by a search")  # type: ignore[union-attr]
                     return page, lang  # type: ignore[return-value]
         where = "English" + "".join(f", {x}" for x in languages if x != "en")
-        proposal.reasons.append(f"no Wikipedia article about {title} in {where}: title and years only (D34A)")
+        proposal.reasons.append(f"no Wikipedia article about {title} in {where}: title and years only")
         return None
 
 
