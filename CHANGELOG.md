@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-24#01 -- plain English in Help > About and in the messages
+## 2026-12-24#01 -- plain English, and a change to a note is no longer lost
 
 - **Help > About is written again** in short, plain sentences. It now also describes book and comic notes, and it has a
   warning before each step that replaces a note.
@@ -8,6 +8,8 @@
   not written. When Write only adds the `layout:` line to a note, the question now says that.
 - **Messages are clearer.** They say that a USB stick has no Recycle Bin, like a network drive. **Delete Log** and
   **API Keys** say what is removed. Notes about comics no longer show internal numbers.
+- **A change to a note is no longer lost.** Before, the text that you had not saved disappeared if a Look Up draft for the
+  same folder arrived, or if you used **Edit > Undo**. Now your text stays until you click **Save** or **Cancel**.
 - The help of the `notes` command says that `--update` is the only way to replace an older note.
 
 ## 2026-12-19#01 -- a composer note keeps the folder's spelling
@@ -290,7 +292,7 @@ The window review of 2026-11-10 (`docs/ui-review-2026-11-10.md`).
   gate) and the update check falling back to GitHub's API when a release download fails. Nothing here uses it yet;
   the next check-in moves this app onto it.
 
-## 2026-11-08#01 -- The notes tell pluteus where the artists are (plan step 11b, D26)
+## 2026-11-08#01 -- The notes tell pluteus where the artists are
 
 pluteus builds no index of a library: music apps find the artists and albums from the folder notes. Two things more are
 written for that.
@@ -312,7 +314,7 @@ written for that.
   and the albums inside them get none (before, each disc folder was taken for an artist). The box is looked up by its own
   title (an `Artist - ` in front dropped), not by the album tags of the albums inside it.
 
-## 2026-11-06#07 -- The Redactors' shared keys (plan step 11a, D25)
+## 2026-11-06#07 -- The Redactors' shared keys
 
 - **The API keys are shared by the Redactors**: one entry per service in the credential store
   (`<name>@redactor/shared`) instead of one per program. A key saved in Tools > API Keys is the key for every Redactor
@@ -326,7 +328,7 @@ written for that.
   `unshared_keys` / `share_keys`, the family's key registry, `SecretField(shared=True)`), and the Discogs client reads
   the shared token.
 
-## 2026-11-06#06 -- The full check (plan step 11)
+## 2026-11-06#06 -- The full check
 
 - **Checked on the built exe**: the window starts and opens a library; the command line, run as ABOUT.md says for
   scripts, drafted and wrote the artist and album notes of a real ffmpeg-encoded library (MP3 and FLAC albums, live
@@ -340,7 +342,7 @@ written for that.
 - ABOUT.md: how to draft old notes again (the folder question's "Also review notes made by an older version"), and the
   one-kind-per-run rule of `--media`.
 
-## 2026-11-06#05 -- One `notes` command for music and video, the old apps' settings and keys (plan step 10)
+## 2026-11-06#05 -- One `notes` command for music and video, the old apps' settings and keys
 
 - **`notes` does music too**: one command for both, as mp3redactor's and videoredactor's were. `--media auto` (the
   default) tells them apart by the file names; a real mix asks for `--media music` or `--media video`, and a folder
@@ -358,7 +360,7 @@ written for that.
   plus tests of the media choice and the import. A test that renamed a folder of freshly written files (Windows can hold
   such a folder for a moment) now makes its folders under their final names.
 
-## 2026-11-06#04 -- Music notes in the window, on mp3redactor's review page (plan step 9)
+## 2026-11-06#04 -- Music notes in the window, on mp3redactor's review page
 
 - **Notes > Create Notes works for music libraries**: artist, album and genre / collection notes, with mp3redactor's
   "What to create" choices (artist notes only at first). The window works out from the library's file names whether it
@@ -377,7 +379,7 @@ written for that.
   loading files into a table), and the Local files view's own tests; one driving helper for the music and video
   window-flow tests.
 
-## 2026-11-06#03 -- The music engine, on one engine core with video (plan step 8)
+## 2026-11-06#03 -- The music engine, on one engine core with video
 
 - **The music engine moved from mp3redactor** (`core/music/flow.py`, with its request cache, phase timer, time
   estimates and review rules): artist, album, genre and collection notes from MusicBrainz, Wikipedia and Discogs,
@@ -394,7 +396,7 @@ written for that.
 - Tests: mp3redactor's ~190 engine tests moved with the engine and pass on files of this app's own (MP3 mostly); its
   tests of the review page and the command line follow with those.
 
-## 2026-11-06#02 -- Music notes: the modules moved from mp3redactor, every format read (plan steps 6-7)
+## 2026-11-06#02 -- Music notes: the modules moved from mp3redactor, every format read
 
 - **The music notes' modules moved from mp3redactor** into `core/music/`: the folder levels (artist, album, genre,
   collections, alphabetical groupings), the title normaliser ('Seven' = '7'), match scoring, the artist test, 'Look up by

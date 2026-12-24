@@ -272,6 +272,22 @@ def test_moving_away_from_an_unsaved_edit_asks_first(window, lib, boxes, recycle
     assert "Old words." in (folder / "artist.md").read_text(encoding="utf-8")
 
 
+def test_a_draft_that_arrives_during_an_edit_keeps_the_text_and_shows_after_cancel(window, lib, boxes, recycle_bin, monkeypatch):
+    folder = lib / "Theirs"
+    folder.mkdir()
+    (folder / "artist.md").write_text("# Theirs\n\nOld words.\n", encoding="utf-8")
+    open_library(window, lib)
+    select(window, folder)
+    window.pane.start_edit()
+    window.pane.raw.setPlainText("# Theirs\n\nNot saved yet.\n")
+    window._sync_folder(str(folder))  # what an arriving Look Up draft and Edit > Undo do
+    assert window.pane.is_editing() and "Not saved yet." in window.pane.raw.toPlainText()
+    shown = []
+    monkeypatch.setattr(window, "_show_current", lambda: shown.append(window._shown))
+    click(window.pane.cancel_edit_button)
+    assert not window.pane.is_editing() and len(shown) == 1
+
+
 def test_the_write_question_tells_a_replaced_note_from_an_added_layout_line(window, boxes):
     from types import SimpleNamespace
 

@@ -216,6 +216,7 @@ class MainWindow(QMainWindow):
 
         self.pane = NotePane()
         self.pane.saveRequested.connect(self._save_edit)
+        self.pane.cancel_edit_button.clicked.connect(lambda: self._show_current())  # a draft may have arrived meanwhile
         self.pane.openNoteRequested.connect(self._open_note)
         self.pane.showFolderRequested.connect(lambda: self._shown and self.open_path(self._shown))
         self.strips: dict[str, MatchStrip] = {}
@@ -759,7 +760,7 @@ class MainWindow(QMainWindow):
             self.tree.set_draft(folder, False)
         else:
             self.tree.set_draft(folder, item.state == PENDING, item.tickable, item.ticked)
-        if self._shown and path_key(folder) == path_key(self._shown):
+        if self._shown and path_key(folder) == path_key(self._shown) and not self.pane.is_editing():  # an edit is kept
             self._show_current()
         self._update_buttons()
 
