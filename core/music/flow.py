@@ -23,7 +23,6 @@ recorded fixtures.
 from __future__ import annotations
 
 import copy
-import dataclasses
 import hashlib
 import os
 import re
@@ -34,7 +33,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from core import notes_engine
-from core.notes_engine import record_note_created, summarize, undo_note_entry, write_proposal  # noqa: F401 -- re-exported
+from core.notes_engine import GuessCandidate, as_guess, record_note_created, summarize, undo_note_entry, write_proposal  # noqa: F401 -- re-exported
 from core.music import discogs as nd
 from core.music.link import LinkError, LinkTarget, parse_link
 from core.music.cache import CachedDiscogs, CachedFetch, RequestStats, ResponseCache
@@ -201,12 +200,6 @@ def _tracks_from_mb(detail: nmb.ReleaseDetail) -> list[TrackInfo]:
     return [TrackInfo(t.disc, t.position, t.title, t.seconds) for t in detail.tracks]
 
 
-@dataclass
-class GuessCandidate(Candidate):
-    """A candidate the ENGINE picked as its best guess (NotesEngine.best_guess). rebuild() builds around it like around any
-    candidate but keeps every safety check, and its reasons say 'best guess' instead of 'chosen by you'."""
-
-
 def _chosen(candidate: "Candidate") -> str:
     if isinstance(candidate, GuessCandidate):
         return "best guess"
@@ -279,6 +272,8 @@ class _Resolution:
 class NotesEngine:
     """Builds proposals. One engine per run: it caches what it fetched (an artist's discography is fetched once
     however many of that artist's folders are asked about)."""
+
+    proposal_type = Proposal
 
     def __init__(self, fetchers: Optional[Fetchers] = None, loader: Optional[Loader] = None,
                  cache: Optional[ResponseCache] = None, discogs_mode: str = "fallback", singles: bool = True,
@@ -613,8 +608,7 @@ class NotesEngine:
             tie = next((c for c in fits[1:] if abs(c.score - top.score) < 0.05), None)
         if tie is not None:
             return None, f"'{top.name}' and '{tie.name}' fit equally well"
-        guess = GuessCandidate(**{f.name: getattr(top, f.name) for f in dataclasses.fields(top)})
-        return guess, ""
+        return as_guess(top), ""
 
     def set_genres(self, folder: str, genres: list[str]) -> None:
         """The genres a genre / collection folder covers, when they are not what its name says ('1.61 - Ska' covers ska and

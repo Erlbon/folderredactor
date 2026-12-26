@@ -86,3 +86,43 @@ def test_the_video_scan_finds_a_film_whose_folder_ends_in_a_dot(tmp_path):
     os.replace(literal(plain), literal(target))
     result = video_scan([lib])
     assert [t.folder.name for t in result.targets] == [target.name]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the dot is only dropped on Windows")
+def test_edit_and_undo_in_a_folder_ending_in_a_dot_leave_the_one_without_it_alone(tmp_path, recycle_bin):
+    """Review 2026-12-26 (1): the edit replaced and the undo trashed the note of 'R.E.M' beside 'R.E.M.'."""
+    from core import history, notes_engine
+    from redactor_common.core.notes import note_status
+
+    history.set_history_enabled(True)
+    dotted, sibling = tmp_path / "Library" / "R.E.M.", tmp_path / "Library" / "R.E.M"
+    for folder in (dotted, sibling):
+        note(mkdirs(folder), "artist.md")
+    path = str(dotted / "artist.md")
+
+    def text(folder: Path) -> str:
+        with open(literal(folder / "artist.md"), encoding="utf-8") as handle:
+            return handle.read()
+
+    assert notes_engine.save_edited_note(path, "# Mine\n", note_status(path)).ok
+    assert text(dotted) == "# Mine\n" and text(sibling) == "# R.E.M\n"
+    entry = history.get_journal().entries()[0]
+    ok, message = history.note_undo_handlers()[entry.kind](entry)
+    assert ok, message
+    assert text(dotted) == "# R.E.M.\n" and text(sibling) == "# R.E.M\n"
+    assert [Path(p).parent for p in recycle_bin.trashed] == [tmp_path / "Library"] * 2  # from the folder above, by a plain path
+    assert sorted(p.name for p in (tmp_path / "Library").iterdir()) == ["R.E.M", "R.E.M."]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the dot is only dropped on Windows")
+def test_a_note_the_bin_refuses_is_put_back_in_the_folder_ending_in_a_dot(tmp_path, recycle_bin):
+    from core import notes_engine
+    from redactor_common.core.notes import note_status
+    from redactor_common.core.trash import TrashUnavailable
+
+    note(mkdirs(tmp_path / "Library" / "R.E.M."), "artist.md")
+    path = str(tmp_path / "Library" / "R.E.M." / "artist.md")
+    recycle_bin.fail_with = TrashUnavailable("no bin")
+    result = notes_engine.save_edited_note(path, "# Mine\n", note_status(path))
+    assert result.status == "error" and "no bin" in result.message
+    assert note_status(path).text.strip() == "# R.E.M." and len(list((tmp_path / "Library").iterdir())) == 1

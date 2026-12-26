@@ -44,7 +44,7 @@ from redactor_common.gui.command_palette import add_command_palette
 from redactor_common.gui.history_dialog import HistoryDialog
 from redactor_common.gui.menu_builder import MenuAction, Separator, Submenu
 from redactor_common.gui.notes_review_dialog import RECYCLE_NOTE, open_in_system
-from redactor_common.gui.progress import run_busy
+from redactor_common.gui.progress import run_busy, run_with_progress
 from redactor_common.gui.standard_menus import (
     KEY_COMMAND_PALETTE, KEY_EXIT, AppMenu, StandardMenuSpec, build_standard_menu_bar, get_action_registry,
     standard_help_items, standard_tools_items,
@@ -67,6 +67,7 @@ SCAN_TOOLTIP = ("Shows which folders below the selected one still need a note. T
 EDIT_NOTE_KEY = "F4"
 VIEW_KEYS = ("Ctrl+1", "Ctrl+2", "Ctrl+3")
 UPDATE_QUESTION = "Replace {n} made by an older version?"
+STILL_RUNNING: list = []  # threads that did not end in time when the window closed (main.py ends the process then)
 LAYOUT_QUESTION = "Add the layout: line to {n}? Every other line stays as it is."
 SAVE_QUESTION = ("Save the changes to the note first?\n\nSave puts the old text in the Recycle Bin. Discard loses your "
                  "changes.")
@@ -180,6 +181,8 @@ class MainWindow(QMainWindow):
         self._lookup_running = 0  # the Look Up job in hand (0: none)
         self._scan_running = 0  # the Scan for Notes job in hand (0: none)
         self._scan_folder = ""
+        self._old_jobs = 0  # jobs up to this number were for the library open before: what they still report is dropped
+        self._guesses: set[str] = set()  # folder keys whose draft was built from a best guess
 
         self.worker = LookupWorker(self._make_engine, self)
         from core.music.link import LinkError  # noqa: PLC0415
@@ -446,13 +449,14 @@ class MainWindow(QMainWindow):
             return False
         from core.media_guess import guess_media
 
-        self.worker.reset()
+        self._old_jobs = self.worker.reset()
         self._lookup_running = 0
         self._scan_running = 0
         self.session = ReviewSession([], write_fn=self._write_proposal)
         self._index.clear()
         self._media_of.clear()
         self._rebuilding.clear()
+        self._guesses.clear()
         self.library_folder = folder
         # a bounded look at the file names (at most a few thousand); on a share it can take a moment: never silently
         self.library_media = run_busy(self, "Looking at the library's files…", guess_media, folder, title=APP_NAME)
@@ -515,7 +519,7 @@ class MainWindow(QMainWindow):
                 self.tree.select(self._shown)
                 self.tree.blockSignals(False)
                 return
-            if answer == QMessageBox.StandardButton.Save and not self._save_edit(self.pane.raw.toPlainText(), reshow=False):
+            if answer == QMessageBox.StandardButton.Save and not self._save_edit(self.pane.edited_text(), reshow=False):
                 self.tree.blockSignals(True)
                 self.tree.select(self._shown)
                 self.tree.blockSignals(False)
@@ -538,7 +542,7 @@ class MainWindow(QMainWindow):
         if item is not None and media:
             self.pane.set_strip(self._strip(media))
         state, note = self.tree.note_state(folder)
-        self.pane.show_folder(folder, state, note, item)
+        self.pane.show_folder(folder, state, note, item, path_key(folder) in self._guesses)
         self._update_buttons()
 
     def _on_state_read(self, folder: str) -> None:
@@ -714,20 +718,26 @@ class MainWindow(QMainWindow):
         elif summary.problem:
             self.progress_label.setText(summary.problem)
         else:
-            self.tree.show_left(summary.folder, summary.left, summary.levels)
+            self.tree.show_left(summary.folder, summary.left, summary.levels, summary.children)
             self.progress_label.setText(scan_summary_text(name, summary))
         self._update_buttons()
 
     def _on_scanned(self, job: int, count: int, message: str) -> None:
+        if job <= self._old_jobs:
+            return
         if count == 0:
             self.progress_label.setText(message or "Nothing to look up.")
         else:
             self.progress_label.setText(f"{count} folder{'s' if count != 1 else ''} to look up…")
 
     def _on_started_folder(self, job: int, done: int, total: int, name: str) -> None:
+        if job <= self._old_jobs:
+            return
         self.progress_label.setText(f"Looking up {name} ({done + 1} of {total})…")
 
     def _on_finished(self, job: int, built: int, cancelled: bool, problem: str) -> None:
+        if job <= self._old_jobs:
+            return
         if job == self._lookup_running:
             self._lookup_running = 0
         if built:
@@ -741,8 +751,11 @@ class MainWindow(QMainWindow):
             self.progress_label.setText("Cancelled before anything was looked up.")
         self._update_buttons()
 
-    def _on_proposal(self, media: str, proposal) -> None:
+    def _on_proposal(self, job: int, media: str, proposal) -> None:
+        if job <= self._old_jobs:
+            return
         key = path_key(proposal.folder)
+        self._guesses.discard(key)
         self._media_of[key] = media
         index = self._index.get(key)
         if index is None:
@@ -786,12 +799,16 @@ class MainWindow(QMainWindow):
         self.worker.rebuild(self._media_of[key], key, item.proposal, candidate, level, **extra)
         self.status_bar.showMessage(f"Looking up {what} for {os.path.basename(folder)}…")
 
-    def _on_rebuilt(self, key: str, proposal) -> None:
+    def _on_rebuilt(self, key: str, proposal, is_guess: bool) -> None:
         self._rebuilding.discard(key)
         index = self._index.get(key)
         if index is None:
             return
-        self.session.replace(index, proposal)
+        self.session.replace(index, proposal, user_resolved=not is_guess)
+        if is_guess:
+            self._guesses.add(key)
+        else:
+            self._guesses.discard(key)
         self.status_bar.showMessage(f"{proposal.folder.name}: " + ("draft ready." if proposal.writable else
                                                                     "no draft could be made from that."))
         self._sync_folder(str(proposal.folder))
@@ -879,9 +896,14 @@ class MainWindow(QMainWindow):
         if not indices or not self._confirm_updates(indices):
             return 0
         written, problems = 0, []
-        for i in indices:
-            result = self.session.write(i)
+
+        def write(chosen, _index: int) -> None:
+            nonlocal written
+            i, proposal = chosen
             item = self.session.items[i]
+            if item.proposal is not proposal:  # a Look Up still running drafted it again meanwhile: not what was ticked
+                return
+            result = self.session.write(i)
             folder = str(item.proposal.folder)
             if item.state == WRITTEN:
                 written += 1
@@ -890,6 +912,9 @@ class MainWindow(QMainWindow):
                 problems.append(f"{item.proposal.folder.name}: {item.message or STATE_WORDS.get(item.state, result.status)}")
             self.tree.refresh_state(folder)
             self._sync_folder(folder)
+
+        run_with_progress(self, [(i, self.session.items[i].proposal) for i in indices], write, "Writing the notes…",
+                          label_for=lambda chosen: f"Writing: {chosen[1].folder.name}")
         text = f"Wrote {written} note{'s' if written != 1 else ''}."
         if written and history.history_enabled():
             text += " Recorded in Tools > History (Edit > Undo takes the last one back)."
@@ -950,7 +975,7 @@ class MainWindow(QMainWindow):
         state = self.pane.note_state
         if state is None:
             return False
-        if text == state.text:
+        if not self.pane.is_modified():
             self.pane.cancel_edit()
             return True
         result = save_edited_note(state.path, text, state)
@@ -975,6 +1000,8 @@ class MainWindow(QMainWindow):
     def _on_undo(self) -> None:
         """Takes back the last note written or saved in this window, through History's own undo (the Recycle Bin, only while
         the note is still exactly what was written). Without History there is no record to undo from."""
+        while self._written and self._undone_in_history(self._written[-1]):
+            self._written.pop()
         if not self._written:
             self.status_bar.showMessage("Nothing written here to undo.")
             return
@@ -983,9 +1010,8 @@ class MainWindow(QMainWindow):
                                                   "History keeps what is needed to take a note back.")
             return
         path = self._written[-1]
-        entries = [e for e in history.get_journal().entries(path=path, limit=5) if not e.restored_by]
         handlers = history.note_undo_handlers()
-        entry = next((e for e in entries if e.kind in handlers), None)
+        entry = next((e for e in history.get_journal().entries(path=path) if e.kind in handlers and e.status != "restored"), None)
         if entry is None:
             self.status_bar.showMessage(f"No History record of {path} to undo.")
             self._written.pop()
@@ -1002,6 +1028,12 @@ class MainWindow(QMainWindow):
         self.tree.refresh_state(folder)
         self._sync_folder(folder)
         self.status_bar.showMessage(message or f"Took back {path}.")
+
+    @staticmethod
+    def _undone_in_history(path: str) -> bool:
+        """Every record of the note at `path` was undone already (in Tools > History)."""
+        entries = history.get_journal().entries(path=path)
+        return bool(entries) and all(e.status == "restored" for e in entries)
 
     # --- the old apps ---------------------------------------------------------------------------------------------
 
@@ -1128,7 +1160,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Save)
             if answer == QMessageBox.StandardButton.Cancel or (
-                    answer == QMessageBox.StandardButton.Save and not self._save_edit(self.pane.raw.toPlainText())):
+                    answer == QMessageBox.StandardButton.Save and not self._save_edit(self.pane.edited_text())):
                 event.ignore()
                 return
         if not self._may_drop_drafts("Exit"):
@@ -1139,10 +1171,12 @@ class MainWindow(QMainWindow):
 
     def shutdown(self) -> None:
         """Ends the lookup thread and the note-state reader (closing does it; a test calls it when it leaves the window
-        open). Safe to call twice."""
-        if self.worker.isRunning():
-            self.worker.stop()
-        self.tree.shutdown()
+        open). Safe to call twice. One that still waits for a slow answer is kept in STILL_RUNNING: Qt crashes when it is
+        destroyed with the window."""
+        for thread in (None if self.worker.stop() else self.worker, self.tree.shutdown()):
+            if thread is not None:
+                thread.setParent(None)
+                STILL_RUNNING.append(thread)
 
 
 def start_window(initial_folder: Optional[str] = None) -> MainWindow:

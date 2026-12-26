@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-26#01 -- fixes from a review of the whole program
+
+**Your notes**
+
+- **Edit, Save and Undo work in folders whose name ends in a dot or a space**, such as `R.E.M.` or `Banks, Iain M.`. Before,
+  they failed, and with a folder of the same name without the dot beside it, the wrong note could be meant.
+- **Edit > Undo goes on to the note before.** After one Undo, it stopped at the same note.
+- **Drafts of the library that you had open before are dropped.** One that arrived late was ticked in the new library, and
+  Write put it in the old one.
+- **The program does not follow linked folders.** Through a Windows junction it could write notes outside the library.
+- **A guess never replaces an older note.** `notes --include-uncertain --update --write` did that.
+- When a save fails at the last step, no empty note is left behind.
+
+**Matches**
+
+- **A film folder with no year in its name is uncertain now**, also when TMDB has only one film with that name.
+- **An author is confident only when a book in the folder is on the author's list.** An Open Library author that you choose
+  gets their own books. Before, the note could list the books of another author with the same name.
+- **Wikipedia articles must have the whole name.** A folder `_Arc` got the article about Archie Comics. The same is fixed for
+  book genres and book series.
+- **A best guess is called a best guess.** Before, the program said "Confident" and "chosen by you".
+
+**The window**
+
+- **One bad answer does not stop a Look Up.** That folder gets no note, and the rest go on.
+- **A match that you choose during a Look Up is built after the current folder**, not after the last one.
+- **The window closes in a few seconds** while a slow answer or a slow drive is still busy. Before, it could freeze and crash.
+- **Writing several notes shows the progress and can be cancelled.** After a scan, a slow drive does not freeze the window.
+- The program does not ask to save when you typed nothing, and it keeps the non-breaking spaces of a note.
+
 ## 2026-12-24#01 -- plain English, and a change to a note is no longer lost
 
 - **Help > About is written again** in short, plain sentences. It now also describes book and comic notes, and it has a

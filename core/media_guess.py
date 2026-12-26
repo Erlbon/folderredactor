@@ -19,6 +19,7 @@ from pathlib import Path
 
 from core.books import BOOK_EXTENSIONS
 from core.comics import COMIC_EXTENSIONS
+from core.music.local import is_own_folder
 from core.music.tags import AUDIO_EXTENSIONS
 from core.video.local import VIDEO_EXTENSIONS
 from redactor_common.core.long_paths import literal
@@ -44,7 +45,7 @@ def count_kinds(folder: str | os.PathLike, max_files: int = MAX_FILES, max_depth
                     if entry.name.startswith("."):
                         continue
                     try:
-                        if entry.is_dir(follow_symlinks=False):
+                        if is_own_folder(entry):
                             if depth < max_depth:
                                 queue.append((current / entry.name, depth + 1))
                             continue

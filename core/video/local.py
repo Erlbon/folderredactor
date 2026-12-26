@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from core.music.local import is_own_folder
 from redactor_common.core.long_paths import literal
 from redactor_common.core.lookups.release_name import parse_release_name
 from redactor_common.core.notes import NoteState, existing_note, note_status
@@ -148,7 +149,7 @@ def _videos(folder: Path) -> list[Path]:
 
 def _subfolders(folder: Path) -> list[Path]:
     try:
-        return sorted((Path(folder) / e.name for e in os.scandir(literal(folder)) if e.is_dir() and not e.name.startswith(".")),
+        return sorted((Path(folder) / e.name for e in os.scandir(literal(folder)) if is_own_folder(e) and not e.name.startswith(".")),
                       key=lambda p: p.name.casefold())
     except OSError:
         return []

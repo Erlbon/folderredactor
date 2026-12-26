@@ -221,8 +221,13 @@ def is_alphabetical_grouping(name: str) -> bool:
 # Folders
 # ---------------------------------------------------------------------------
 
+def is_own_folder(entry: os.DirEntry) -> bool:
+    """A real sub-folder: not a symbolic link and not a Windows junction, which may lead out of the library or round in it."""
+    return entry.is_dir(follow_symlinks=False) and not entry.is_junction()
+
+
 def _entries(folder: Path) -> tuple[list[Path], list[Path]]:
-    """(music files, sub-folders) directly in `folder`, natural name order. Symlinked folders are not followed,
+    """(music files, sub-folders) directly in `folder`, natural name order. Linked folders are not followed,
     the app's own leftovers and hidden names are skipped."""
     files: list[Path] = []
     dirs: list[Path] = []
@@ -232,7 +237,7 @@ def _entries(folder: Path) -> tuple[list[Path], list[Path]]:
                 if entry.name.startswith("."):
                     continue
                 try:
-                    if entry.is_dir(follow_symlinks=False):
+                    if is_own_folder(entry):
                         dirs.append(Path(folder) / entry.name)
                     elif is_audio_name(entry.name) and not is_app_temp_name(entry.name):
                         files.append(Path(folder) / entry.name)

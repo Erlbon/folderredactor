@@ -66,3 +66,21 @@ def test_a_written_note_is_recorded_and_undone_through_the_core(tmp_path, recycl
     assert notes_engine.write_proposal(proposal).ok
     [entry] = history.get_journal().entries()
     assert notes_engine.undo_note_entry(entry) == "" and recycle_bin.trashed == [proposal.path]
+
+
+def test_a_save_that_fails_leaves_no_empty_note(tmp_path, monkeypatch, recycle_bin):
+    """Review 2026-12-26 (11): no hard links and a full disk left a note of 0 bytes."""
+    import os
+
+    from redactor_common.core.notes import note_status
+
+    note = tmp_path / "artist.md"
+    note.write_bytes(b"# Old\n")
+
+    def refuse(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "link", refuse)
+    monkeypatch.setattr(os, "replace", refuse)
+    result = notes_engine.save_edited_note(str(note), "# New\n", note_status(note))
+    assert result.status == "error" and len(recycle_bin.trashed) == 1 and not list(tmp_path.glob("*.md"))

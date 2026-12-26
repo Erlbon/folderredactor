@@ -39,6 +39,7 @@ VIEW_NAMES = ("Preview", "Raw", "Before / after")
 BADGE_BASE = " border-radius:4px; padding:3px 8px; font-weight:bold;"
 LIGHT_BADGE = "background:#e4e4e4; color:#333333;"
 MARKDOWN = QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML
+BEST_GUESS = "Best guess"
 NO_NOTE = "*No note in this folder.* Notes > Look Up (or the Look Up button) drafts one."
 CANDIDATE_CAPTION = "Candidates found. Double-click the right one (or select it and press Enter) to build the note from it:"
 
@@ -99,6 +100,7 @@ class NotePane(QWidget):
         self.strip: Optional[MatchStrip] = None
         self._strip_open_for = ""  # the folder whose strip a person opened by hand
         self._editing = False
+        self._text_before = ""  # what the editor showed when the edit began (it changes line ends)
 
         self.path_label = QLabel("No library folder open.")
         font = self.path_label.font()
@@ -160,7 +162,7 @@ class NotePane(QWidget):
         for b in (self.edit_button, self.save_button, self.cancel_edit_button, self.open_button, self.folder_button):
             b.setAutoDefault(False)
         self.edit_button.clicked.connect(self.start_edit)
-        self.save_button.clicked.connect(lambda: self.saveRequested.emit(self.raw.toPlainText()))
+        self.save_button.clicked.connect(lambda: self.saveRequested.emit(self.edited_text()))
         self.cancel_edit_button.clicked.connect(self.cancel_edit)
         self.open_button.clicked.connect(self.openNoteRequested.emit)
         self.folder_button.clicked.connect(self.showFolderRequested.emit)
@@ -257,8 +259,10 @@ class NotePane(QWidget):
             b.setVisible(False)
         self.sources_label.setText("")
 
-    def show_folder(self, path: str, state_kind: Optional[str], note_path: str, item: Optional[ReviewItem]) -> None:
-        """The folder `path`: its draft `item` (pending) if there is one, else its note on disk (`note_path`, read here)."""
+    def show_folder(self, path: str, state_kind: Optional[str], note_path: str, item: Optional[ReviewItem],
+                    is_guess: bool = False) -> None:
+        """The folder `path`: its draft `item` (pending) if there is one, else its note on disk (`note_path`, read here).
+        `is_guess`: the draft was built from a best guess, which nobody confirmed."""
         if self._editing:
             self.cancel_edit()
         moved = path != self.path
@@ -267,11 +271,11 @@ class NotePane(QWidget):
         self.folder_button.setVisible(True)
         pending = item is not None and item.state == PENDING
         if pending:
-            self._show_draft(item, state_kind, moved)
+            self._show_draft(item, state_kind, moved, is_guess)
         else:
             self._show_note(path, state_kind, note_path, item)
 
-    def _show_draft(self, item: ReviewItem, state_kind: Optional[str], moved: bool) -> None:
+    def _show_draft(self, item: ReviewItem, state_kind: Optional[str], moved: bool, is_guess: bool) -> None:
         p = item.proposal
         self.note_state = None
         name = os.path.basename(p.path)
@@ -282,13 +286,16 @@ class NotePane(QWidget):
         elif state_kind:
             words.append(f"the folder has a {STATE_WORDS.get(state_kind, 'note')}")
         self.state_label.setText(";  ".join(words))
-        self._set_badge(CONFIDENCE_WORDS[p.confidence], BADGE_STYLES[p.confidence])
+        if is_guess and p.writable:
+            self._set_badge(BEST_GUESS, BADGE_STYLES[Confidence.UNCERTAIN])
+        else:
+            self._set_badge(CONFIDENCE_WORDS[p.confidence], BADGE_STYLES[p.confidence])
         settled = p.writable
         if self.strip is not None:
             self.strip.show_item(item)
         has_controls = self.strip is not None and self.strip.has_controls()
         self.match_row.setVisible(has_controls)
-        self.match_summary.setText(_match_summary(item))
+        self.match_summary.setText(_match_summary(item, is_guess))
         opened = has_controls and (not settled or self._strip_open_for == self.path)
         if moved:
             self._strip_open_for = ""
@@ -352,12 +359,17 @@ class NotePane(QWidget):
         return self._editing
 
     def is_modified(self) -> bool:
-        return self._editing and self.note_state is not None and self.raw.toPlainText() != self.note_state.text
+        return self._editing and self.edited_text() != self._text_before
+
+    def edited_text(self) -> str:
+        """The text in the Raw view (toPlainText() would turn every non-breaking space into an ordinary one)."""
+        return self.raw.document().toRawText().replace("\u2029", "\n")
 
     def start_edit(self) -> None:
         if not self.can_edit():
             return
         self._editing = True
+        self._text_before = self.edited_text()
         self.set_view(VIEW_RAW)
         self.raw.setReadOnly(False)
         self.raw.setFocus()
@@ -388,12 +400,12 @@ class NotePane(QWidget):
             b.setEnabled(True)
 
 
-def _match_summary(item: ReviewItem) -> str:
+def _match_summary(item: ReviewItem, is_guess: bool) -> str:
     p = item.proposal
     if p.writable:
         source = ", ".join(p.sources[:2]) if p.sources else ""
         return (f"{p.title or p.folder.name}" + (f"  ({source})" if source else "")
-                + ("  - chosen by you" if item.user_resolved else ""))
+                + ("  - best guess" if is_guess else "  - chosen by you" if item.user_resolved else ""))
     if p.confidence == Confidence.UNCERTAIN:
         n = len(p.candidates)
         return f"{n} candidate{'s' if n != 1 else ''}: pick the right one"

@@ -26,6 +26,7 @@ from typing import Mapping, Optional
 from redactor_common.core.journal import Journal, default_journal_path
 
 from core import settings
+from core.note_amend import trash_note
 from core.app_paths import APP_SLUG
 
 SETTINGS_SECTION = "history"
@@ -101,7 +102,7 @@ def note_undo_handlers() -> dict:
     """kind -> handler(entry) -> (ok, message) for a created ('note') and a refreshed ('note-update') note."""
     from redactor_common.core.notes_model import KIND_NOTE, KIND_NOTE_UPDATE, make_note_undo_handler  # noqa: PLC0415
 
-    handler = make_note_undo_handler(get_journal(), notes_backup_base())
+    handler = make_note_undo_handler(get_journal(), notes_backup_base(), trash=trash_note)
     return {KIND_NOTE: handler, KIND_NOTE_UPDATE: handler}
 
 

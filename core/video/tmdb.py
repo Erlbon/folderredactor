@@ -115,8 +115,11 @@ class Tmdb:
             raise TMDBError("No TMDB API key configured. Add one under Tools > API Keys... (or set the TMDB_API_KEY "
                             "environment variable).")
         request = build_request(f"{BASE_URL}{path}", {**params, "api_key": key})
-        return fetch_json(request, self._fetch, TMDBError, "TMDB", status_messages=_STATUS_MESSAGES,
+        data = fetch_json(request, self._fetch, TMDBError, "TMDB", status_messages=_STATUS_MESSAGES,
                           secrets=[key], ignore_404=True) or {}
+        if not isinstance(data, dict):
+            raise TMDBError("TMDB gave an answer that could not be read")
+        return data
 
     def search(self, kind: str, query: str, year: str = "") -> list[TitleHit]:
         """Hits for `query` ('tv' or 'movie'), best first (TMDB's own order), at most SEARCH_LIMIT."""
@@ -130,11 +133,12 @@ class Tmdb:
                 params["year"] = year
         data = self._get(f"/search/{kind}", params)
         hits = []
-        for r in (data.get("results") or [])[:SEARCH_LIMIT]:
-            if not isinstance(r, dict) or "id" not in r:
+        results = data.get("results")
+        for r in results[:SEARCH_LIMIT] if isinstance(results, list) else []:
+            if not isinstance(r, dict) or not isinstance(r.get("id"), int):
                 continue
             hits.append(TitleHit(
-                kind=kind, id=int(r["id"]), name=str(r.get("name") or r.get("title") or ""),
+                kind=kind, id=r["id"], name=str(r.get("name") or r.get("title") or ""),
                 original_name=str(r.get("original_name") or r.get("original_title") or ""),
                 date=str(r.get("first_air_date") or r.get("release_date") or ""),
                 overview=str(r.get("overview") or ""), popularity=float(r.get("popularity") or 0)))

@@ -7,6 +7,7 @@ keys included. Qt-free.
 
   with_front_matter_line(text, key, value)    the note text with `key: value` added (None when that is not safe)
   amend_note(path, text, expect, ...)         writes it, only while the note is still what was looked at
+  trash_note(path)                            a note to the Recycle Bin, also from a folder whose name ends in a dot
 
 The stamp: a note of ours that nobody edited (state 'current') gets its body-sha worked out again, so it still reads as ours
 and untouched afterwards. An edited note or someone else's keeps its lines as they are; only the new one is added.
@@ -21,11 +22,13 @@ from __future__ import annotations
 import os
 import re
 import secrets
+from pathlib import Path
 from typing import Callable, Optional
 
+from redactor_common.core.long_paths import literal, needs_literal
 from redactor_common.core.notes import (
     MAX_NOTE_BYTES, STATE_CURRENT, STATUS_CHANGED, STATUS_ERROR, STATUS_EXISTS, STATUS_TOO_LARGE, STATUS_WRITTEN, NoteState,
-    NoteWriteResult, normalize_note_text, note_hash, note_status, parse_front_matter,
+    NoteWriteResult, _link_or_reserve, normalize_note_text, note_hash, note_status, parse_front_matter,
 )
 from redactor_common.core.temp_names import is_app_temp_name
 
@@ -70,13 +73,43 @@ def _temp_path(folder: str, file_name: str) -> str:
     return os.path.join(folder, name)
 
 
+def trash_note(path: str) -> None:
+    """Moves the note at `path` to the Recycle Bin (TrashError when it cannot; the note is then still in its place). On a drive
+    without a bin (a network share) the note is kept: this app has no backup-folder setting yet.
+
+    Windows' bin does not take a file from a folder whose name ends in a dot or a space ('Banks, Iain M.'), so such a note is
+    first moved to the nearest folder above without one, as 'artist (R.E.M) 1a2b.md', and goes to the bin from there."""
+    from redactor_common.core.os_utils import rename_with_retry
+    from redactor_common.core.trash import TrashError, shell_path, trash_is_reliable, trash_with_fallback
+
+    to_bin = trash_with_fallback(None)
+    path = shell_path(path)
+    if not needs_literal(path) or not trash_is_reliable(path):
+        to_bin(path)
+        return
+    above = Path(path).parent
+    while needs_literal(above):
+        above = above.parent
+    stem, ext = os.path.splitext(os.path.basename(path))
+    staged = str(above / f"{stem} ({Path(path).parent.name.rstrip('. ')}) {secrets.token_hex(2)}{ext}")
+    try:
+        rename_with_retry(literal(path), staged)
+    except OSError as exc:
+        raise TrashError(f"it could not be moved: {exc}") from exc
+    try:
+        to_bin(staged)
+    except TrashError:
+        rename_with_retry(staged, literal(path))
+        raise
+
+
 def amend_note(path: str, new_text: str, expect: NoteState, *, dry_run: bool = False,
                trash: Optional[Callable[[str], None]] = None) -> NoteWriteResult:
     """Puts `new_text` in place of the note at `path`, ONLY while the note still hashes to what `expect` saw (status 'changed'
     and nothing touched otherwise). The old note goes to the Recycle Bin (`trash`; when it cannot, nothing changes). The result's
     `replaced` is the old note's path."""
     path = os.fspath(path)
-    if not os.path.exists(path):
+    if not os.path.exists(literal(path)):
         return NoteWriteResult(STATUS_CHANGED, path, "The note is not there any more.", dry_run)
     if note_status(path).sha != expect.sha:
         return NoteWriteResult(STATUS_CHANGED, path, "The note was changed since it was looked at: left alone.", dry_run)
@@ -88,10 +121,10 @@ def amend_note(path: str, new_text: str, expect: NoteState, *, dry_run: bool = F
     if dry_run:
         return NoteWriteResult(STATUS_WRITTEN, path, f"Would add to {path}", True, replaced=path)
 
-    from redactor_common.core.trash import TrashError, trash_with_retries
+    from redactor_common.core.trash import TrashError
 
     folder = os.path.dirname(path)
-    temp = _temp_path(folder, os.path.basename(path))
+    temp = literal(_temp_path(folder, os.path.basename(path)))
     try:
         try:
             fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o666)
@@ -104,24 +137,18 @@ def amend_note(path: str, new_text: str, expect: NoteState, *, dry_run: bool = F
         if note_status(path).sha != expect.sha:  # the last look before the old note goes
             return NoteWriteResult(STATUS_CHANGED, path, "The note was changed meanwhile: left alone.")
         try:
-            (trash or trash_with_retries())(path)
+            (trash or trash_note)(path)
         except TrashError as exc:
             return NoteWriteResult(STATUS_ERROR, path, f"The old note could not be moved to the Recycle Bin, so it was kept: {exc}")
-        if os.path.lexists(path):
+        if os.path.lexists(literal(path)):
             return NoteWriteResult(STATUS_ERROR, path, "The old note is still there after the move: left alone.")
         try:
-            os.link(temp, path)
+            _link_or_reserve(temp, literal(path))
         except FileExistsError:
             return NoteWriteResult(STATUS_EXISTS, path, "A note appeared there meanwhile: left alone.", replaced=path)
-        except OSError:
-            try:  # no hard links here (FAT, some shares): reserve the name, then replace our own reservation
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
-                os.replace(temp, path)
-            except FileExistsError:
-                return NoteWriteResult(STATUS_EXISTS, path, "A note appeared there meanwhile: left alone.", replaced=path)
-            except OSError as exc:
-                return NoteWriteResult(STATUS_ERROR, path, f"The old note is in the Recycle Bin but the new one could not be "
-                                                           f"written: {exc}", replaced=path)
+        except OSError as exc:
+            return NoteWriteResult(STATUS_ERROR, path, f"The old note is in the Recycle Bin but the new one could not be "
+                                                       f"written: {exc}", replaced=path)
     finally:
         try:
             os.unlink(temp)

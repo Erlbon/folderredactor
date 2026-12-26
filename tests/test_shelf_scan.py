@@ -282,3 +282,24 @@ def test_scan_and_look_up_in_the_window_on_a_comics_tree(window, lib, boxes):
     pump(lambda: idle(window), "the lookup", 60)
     drafted = {Path(i.proposal.target.folder).name for i in window.session.items}
     assert {"Spider-Man (1963-)", "3 - Marvel (1961-2012)", "Secret Wars (1984-1985)"} <= drafted
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+@pytest.mark.parametrize("media, file", [("music.local", "Al (1999)/01 x.mp3"), ("video.local", "Zulu.1964.mkv"),
+                                         ("books", "B.epub"), ("comics", "C 01.cbz")])
+def test_a_junction_is_not_followed(tmp_path, media, file):
+    """Review 2026-12-26 (7): one led out of the library (a note was written there), one back into it went round."""
+    import _winapi
+    import importlib
+
+    from gui.library_tree import subfolders
+
+    lib, outside = tmp_path / "Lib", tmp_path / "Outside"
+    touch(lib / "Zulu (1964)" / file)
+    touch(outside / "Alien (1979)" / file)
+    _winapi.CreateJunction(str(outside), str(lib / "out"))
+    _winapi.CreateJunction(str(lib), str(lib / "round"))
+    walked = []
+    importlib.import_module(f"core.{media}").scan([str(lib)], True, on_folder=lambda f: walked.append(str(f)))
+    assert walked and not any("out" in Path(f).relative_to(lib).parts or "round" in f for f in walked)
+    assert [Path(f).name for f in subfolders(str(lib))] == ["Zulu (1964)"]

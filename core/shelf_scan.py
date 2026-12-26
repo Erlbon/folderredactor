@@ -9,6 +9,7 @@ needs. Qt-free, no network, never opens a file: names and folder structure only.
   ShelfScan           the scan result, shaped like music's and video's (targets, skipped) so the window treats them alike
   Recorder            consider(folder, kind): a target, or skipped when the folder already has a note
   entries(folder)     (file names, sub-folders) directly in a folder
+  has_words(text, words)  a Wikipedia title names the folder's, word by word
   is_place_name(name) 'Books', 'eLib', '741.59 - Comic Books': the library root gets no about.md
   is_note_free_name   letter buckets (A, B-C, 0-9) and the bare '_' attention marker: never a note
 """
@@ -21,7 +22,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from redactor_common.core.long_paths import literal  # noqa: F401 -- also used from here by the tree and the tests
-from core.music.local import fold_name, is_alphabetical_grouping, is_generic_name, lookup_name
+from core.music.local import fold_name, is_alphabetical_grouping, is_generic_name, is_own_folder, lookup_name
+from redactor_common.core.local_db import normalize_words
 from redactor_common.core.notes import existing_note
 from redactor_common.core.temp_names import is_app_temp_name
 
@@ -74,7 +76,7 @@ class Recorder:
 
 
 def entries(folder: Path) -> tuple[list[str], list[Path]]:
-    """(file names, sub-folders) directly in `folder`, sub-folders by name (as plain paths). Hidden names, symbolic links
+    """(file names, sub-folders) directly in `folder`, sub-folders by name (as plain paths). Hidden names, links
     and this program's temp files are left out; an unreadable folder has none. Names ending in a dot are read too."""
     files: list[str] = []
     dirs: list[Path] = []
@@ -84,9 +86,9 @@ def entries(folder: Path) -> tuple[list[str], list[Path]]:
                 if entry.name.startswith(".") or is_app_temp_name(entry.name):
                     continue
                 try:
-                    if entry.is_dir(follow_symlinks=False):
+                    if is_own_folder(entry):
                         dirs.append(Path(folder) / entry.name)
-                    else:
+                    elif not entry.is_dir():
                         files.append(entry.name)
                 except OSError:
                     continue
@@ -98,6 +100,11 @@ def entries(folder: Path) -> tuple[list[str], list[Path]]:
 
 def has_extension(names, extensions) -> bool:
     return any(os.path.splitext(n)[1].lower() in extensions for n in names)
+
+
+def has_words(text: str, words: str) -> bool:
+    """`words` stand in `text` as whole words: 'Arc' is not in 'Archie Comics'."""
+    return f" {normalize_words(words)} " in f" {normalize_words(text)} "
 
 
 def is_place_name(name: str) -> bool:

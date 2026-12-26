@@ -18,10 +18,11 @@ What an ENGINE provides (the review page, the command line and build_proposals r
   build_proposal(target) -> Proposal         never raises for a service failure (the problem is in `problems`)
   rebuild(proposal, candidate=None, level="") the proposal again: from a picked candidate, or an explicit level
   can_choose(proposal, candidate) -> bool     may a person pick this candidate?
-  best_guess(proposal) -> Candidate | None    the candidate an --include-uncertain run would write from
+  best_guess(proposal) -> GuessCandidate | None   the candidate an --include-uncertain run would write from
   local_note(proposal) -> Proposal            the explicit minimal note from the folder alone
   close()                                     ends any helper thread
   stats, phases                               the request counts and where the time went (redactor_common)
+  proposal_type                               its Proposal class (a folder whose lookup broke gets an empty one)
 
 Qt-free.
 """
@@ -29,22 +30,38 @@ Qt-free.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, fields
 from typing import Callable, Optional
 
 from core import history
+from core.note_amend import amend_note, trash_note
 from core.version import APP_VERSION
 from redactor_common.core import wikipedia as wp
+from redactor_common.core.long_paths import literal
 from redactor_common.core.notes import NoteWriteResult
-from redactor_common.core.notes_model import NotesSummary, Proposal, build_each, record_note_entry
+from redactor_common.core.notes_model import Candidate, NotesSummary, Proposal, build_each, record_note_entry
 from redactor_common.core.notes_model import summarize as _summarize
 from redactor_common.core.notes_model import undo_note_entry as _undo_note_entry
 from redactor_common.core.notes_model import write_proposal as _write_proposal
-from redactor_common.core.trash import trash_with_fallback
 
 WIKI_USER_AGENT = f"folderredactor/{APP_VERSION} ( https://github.com/Erlbon/folderredactor )"
 _WIKI_FETCH = wp.make_fetch(WIKI_USER_AGENT)
 
 Progress = Callable[[int, int, str], None]
+
+
+@dataclass
+class GuessCandidate(Candidate):
+    """A candidate the ENGINE picked as its best guess (best_guess). rebuild() builds from it like from any candidate, but its
+    reasons say 'best guess' instead of 'chosen by you'."""
+
+
+def as_guess(candidate: Candidate) -> GuessCandidate:
+    return GuessCandidate(**{f.name: getattr(candidate, f.name) for f in fields(candidate)})
+
+
+def picked_reason(candidate: Candidate) -> str:
+    return ("best guess" if isinstance(candidate, GuessCandidate) else "chosen by you") + " from the candidates"
 
 
 def wiki_fetch() -> Callable:
@@ -59,18 +76,22 @@ def build_proposals(
     """One Proposal per target, in order, from `engine.build_proposal`. `progress(done, total, label)` is called before
     each target; `cancel()` returning True ends the run early (the proposals built so far are returned); `on_proposal(p)`
     is called as each one is ready (the command line reports it there, so an interrupted run keeps what it did). Network
-    only; this function writes no file."""
-    return build_each(targets, engine.build_proposal, progress, cancel, on_proposal)
+    only; this function writes no file. An answer the engine could not make sense of is that folder's problem: the next
+    ones are still looked up."""
+
+    def build(target):
+        try:
+            return engine.build_proposal(target)
+        except Exception as exc:  # noqa: BLE001 -- one folder must not end the run
+            logging.getLogger("folderredactor.lookup").warning("the lookup of %s failed", target.folder, exc_info=True)
+            return engine.proposal_type(target, reasons=["the lookup failed"], problems=[f"The lookup failed: {exc}"],
+                                        old_state=getattr(target, "update", None))
+
+    return build_each(targets, build, progress, cancel, on_proposal)
 
 
 def summarize(proposals: list, results: Optional[dict[str, NoteWriteResult]] = None, cancelled: bool = False) -> NotesSummary:
     return _summarize(proposals, results, cancelled)
-
-
-def _trash():
-    """The Recycle Bin. On a drive without one (a network share) the move fails and the file is kept: this app has no
-    backup-folder setting yet."""
-    return trash_with_fallback(None)
 
 
 def write_proposal(proposal: Proposal, dry_run: bool = False, allow_uncertain: bool = False) -> NoteWriteResult:
@@ -83,13 +104,11 @@ def write_proposal(proposal: Proposal, dry_run: bool = False, allow_uncertain: b
     person's own: core/note_amend.py writes it, only while the note is still what was looked at, the old one to the Recycle Bin."""
     if getattr(proposal, "amend", False) and proposal.is_update:
         return _amend(proposal, dry_run, allow_uncertain)
-    return _write_proposal(proposal, dry_run, allow_uncertain, record=record_note_created, trash=_trash())
+    return _write_proposal(proposal, dry_run, allow_uncertain, record=record_note_created, trash=trash_note)
 
 
 def _amend(proposal: Proposal, dry_run: bool, allow_uncertain: bool) -> NoteWriteResult:
     from redactor_common.core.notes_model import STATUS_SKIPPED  # noqa: PLC0415
-
-    from core.note_amend import amend_note  # noqa: PLC0415
 
     if (proposal.confidence.value != "confident" and not allow_uncertain) or not proposal.note_text:
         return NoteWriteResult(STATUS_SKIPPED, proposal.path, "there is no change to write", dry_run)
@@ -97,11 +116,11 @@ def _amend(proposal: Proposal, dry_run: bool, allow_uncertain: bool) -> NoteWrit
     old_bytes = None
     if not dry_run:
         try:
-            with open(path, "rb") as handle:
+            with open(literal(path), "rb") as handle:
                 old_bytes = handle.read()
         except OSError:
             old_bytes = None
-    result = amend_note(path, proposal.note_text, proposal.old_state, dry_run=dry_run, trash=_trash())
+    result = amend_note(path, proposal.note_text, proposal.old_state, dry_run=dry_run, trash=trash_note)
     if result.ok and not dry_run:
         record_note_created(result.path, proposal.note_text, True, old_bytes=old_bytes)
     return result
@@ -112,14 +131,12 @@ def save_edited_note(path: str, text: str, expect, trash=None) -> NoteWriteResul
     still what was read (`expect`, its NoteState), the old one to the Recycle Bin (on a share without one the save is refused
     and the note stays as it was). The body-sha line is left as it was, so the note reads as edited by a person from now
     on and no lookup touches it again. Recorded in the opt-in History as a refresh, so it can be undone."""
-    from core.note_amend import amend_note  # noqa: PLC0415
-
     try:
-        with open(path, "rb") as handle:
+        with open(literal(path), "rb") as handle:
             old_bytes = handle.read()
     except OSError:
         old_bytes = None
-    result = amend_note(path, text, expect, trash=trash or _trash())
+    result = amend_note(path, text, expect, trash=trash or trash_note)
     if result.ok:
         record_note_created(result.path, text, True, old_bytes=old_bytes)
     return result
@@ -141,7 +158,7 @@ def record_note_created(path: str, text: str, replaced: bool = False, old_bytes=
 def undo_note_entry(entry, journal=None) -> str:
     """Undoes a History entry of a written note (the shared undo: the Recycle Bin, only if the note still holds exactly what
     was written; a refresh gets its older text back). Returns '' or a plain-language problem."""
-    return _undo_note_entry(entry, journal if journal is not None else history.get_journal(), trash=_trash(),
+    return _undo_note_entry(entry, journal if journal is not None else history.get_journal(), trash=trash_note,
                             backup_base=history.notes_backup_base())
 
 

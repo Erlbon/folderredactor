@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from core import notes_engine
+from core.notes_engine import as_guess, picked_reason
 from core.notes_engine import record_note_created, summarize, undo_note_entry, write_proposal  # noqa: F401 -- re-exported
 from core.video.local import (
     ALL_KINDS, KIND_MOVIE, KIND_SERIES, LocalMovie, LocalSeries, ScanResult, Skipped, Target, read_movie, read_series,
@@ -183,6 +184,8 @@ class NotesEngine:
     """Builds proposals. One engine per run: it caches what it fetched, so rebuilding after a person's pick does not ask
     again, and keeps the request statistics and phase times of the run."""
 
+    proposal_type = Proposal
+
     def __init__(self, fetchers: Optional[Fetchers] = None, cache: Optional[ResponseCache] = None):
         self.fetchers = fetchers or Fetchers()
         self.stats = RequestStats()
@@ -223,7 +226,7 @@ class NotesEngine:
         ranked = sorted(proposal.candidates, key=lambda c: -c.score)
         if not ranked or ranked[0].score < 0.8:
             return None
-        return ranked[0] if len(ranked) == 1 or ranked[1].score < ranked[0].score else None
+        return as_guess(ranked[0]) if len(ranked) == 1 or ranked[1].score < ranked[0].score else None
 
     def local_note(self, proposal: Proposal) -> Proposal:
         """The explicit minimal note from the folder name (nothing looked up; a person asked for it on the review page)."""
@@ -315,6 +318,11 @@ class NotesEngine:
         proposal.candidates = candidates
         if len(strong) == 1:
             hit = strong[0]
+            if kind == "movie" and _year_gap(year, hit) != 0:  # a name alone: there may be a namesake TMDB did not list
+                proposal.reasons.append(f"'{hit.name}' ({hit.year or 'no year'}) has the name, but " + (
+                    "TMDB has no year for it" if year else "the folder has no year") + ": check it")
+                proposal.confidence = Confidence.UNCERTAIN
+                return proposal
             details = self._timed_details(kind, hit.id)
             if details is None:
                 proposal.reasons.append("TMDB did not answer for the title it found")
@@ -329,7 +337,7 @@ class NotesEngine:
                 proposal.reasons.append(f"the only TMDB series called '{details.name}'" + (f" from {year}" if year else "")
                                         + "; " + "; ".join(matched))
             else:
-                proposal.reasons.append(f"the only TMDB film called '{details.name}'" + (f" from {year}" if year else ""))
+                proposal.reasons.append(f"the only TMDB film called '{details.name}' from {year}")
             return self._finish(proposal, details, Confidence.CONFIDENT)
         if isinstance(local, LocalSeries) and len(strong or exact) > 1:
             winner = self._tell_apart(proposal, local, strong or exact)
@@ -371,7 +379,7 @@ class NotesEngine:
         if details is None:
             proposal.problems.append(f"TMDB has no title {candidate.id} any more")
             return proposal
-        proposal.reasons.append("chosen by you from the candidates")
+        proposal.reasons.append(picked_reason(candidate))
         return self._finish(proposal, details, Confidence.CONFIDENT)
 
     def _finish(self, proposal: Proposal, details: TitleDetails, confidence: Confidence) -> Proposal:

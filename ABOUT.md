@@ -83,7 +83,8 @@ them, in any letter case, the program does not write a new note there.
 **Notes > Look Up Options** has these settings:
 
 - **This Folder and Below**: looks also at the folders below the selected one, for the ticked kinds of note. When it is
-  off, Look Up uses only the selected folder.
+  off, Look Up uses only the selected folder. The program does not go into a folder that is a link to another place
+  (a Windows junction or a symbolic link). A drive that you mounted in a folder counts as a link too.
 - The kinds of note for music, video, books and comics. For music, only artist notes are ticked at first.
 - **Also Refresh Outdated Notes**: see **Replacing older notes** below.
 
@@ -101,7 +102,7 @@ When a draft is not certain, **Match** opens above the note and lists the candid
 select it and press Enter. The program then builds the draft from it.
 
 **Notes > Tick Best Guesses** uses the best candidate of each uncertain folder, if there is one, and ticks it.
-The match is not confirmed, so read these drafts before you write them.
+The match is not confirmed, so read these drafts before you write them. Each one says **Best guess** above the note.
 
 ### Editing a note
 
@@ -206,7 +207,8 @@ A folder such as `0 - Bands`, whose name is not a genre, gets a short `about.md`
 A folder of many films gets no note. The program looks at the folders in it instead.
 
 Look Up asks TMDB. You need your own TMDB key, see **API keys** below. A match is confident only when TMDB has exactly
-one title with the name and year of the folder. For a series, the seasons and episodes must also fit.
+one title with the name and year of the folder. A film folder with no year in its name is always uncertain. For a series, the
+seasons and episodes must also fit.
 
 If several series have the same name, the air dates or the number of episodes can show the right one. The introduction
 comes from Wikipedia, only when Wikidata links the article to the same title.
@@ -221,6 +223,9 @@ comes from Wikipedia, only when Wikidata links the article to the same title.
 
 One book gets no note. The lists come from Open Library. For science fiction, fantasy and horror you can also use an
 ISFDB database that you made in the EPUB Redactor. Select it in **Tools > Preferences**, under **Look Up: books**.
+
+An author match is confident only when a book in your folder is on the author's list. Different authors can have the same
+name, so check the candidates of an uncertain folder.
 
 ## Comics
 
@@ -320,7 +325,7 @@ candidates, and `--write` does not write them. Music uses the Discogs token, and
 | `--kind KIND` | Which notes to make. See the list below the tables. |
 | `--write` | Write the drafts of the confident matches. |
 | `-n`, `--dry-run` | Write nothing, also with `--write`. |
-| `--include-uncertain` | With `--write`: also write uncertain matches, from the best candidate. The report marks them. Read these notes afterwards. |
+| `--include-uncertain` | With `--write`: also write uncertain matches, from the best candidate. It never replaces an older note with one. The report marks them. Read these notes afterwards. |
 | `--update` | Also list the notes that an older version made. With `--write`, replace them. |
 | `--update-legacy` | With `--update --write`: also replace notes of the very first versions. The program cannot know if you edited those. |
 | `--no-cache` | Do not use the saved answers. Ask the services again. |

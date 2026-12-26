@@ -200,3 +200,13 @@ def test_the_kinds_setting_reads_words_and_falls_back_to_all():
     assert comic_settings.parse_kinds("grouping") == ("grouping",)
     assert comic_settings.parse_kinds("publishers, series") == ("series", "grouping")
     assert comic_settings.parse_kinds("nonsense") == ("series", "grouping")
+
+
+def test_a_page_that_only_holds_the_name_inside_a_word_is_not_used(tmp_path):
+    """Review 2026-12-26 (14): '_Arc' got the article about Archie Comics."""
+    folder = tmp_path / "_Arc"
+    folder.mkdir()
+    archie = page("Archie Comics", "Archie Comics is an American comic book publisher.")
+    p = engine([(r"search/title", {"pages": [{"title": "Archie Comics", "key": "Archie_Comics"}]}),
+                (r"page/summary/Archie_Comics", archie), (r"page/summary/", None)]).build_proposal(Target(folder, "grouping"))
+    assert "Archie" not in p.note_text and p.sources == ["the folder name"]

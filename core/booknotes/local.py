@@ -181,3 +181,13 @@ def read_books(folder: Path, limit: int = MAX_BOOKS_READ) -> list[LocalBook]:
         else:
             out.append(LocalBook(name, title_from_file_name(os.path.splitext(name)[0])))
     return out
+
+
+def read_books_below(folder: Path, limit: int = MAX_BOOKS_READ, depth: int = 2) -> list[LocalBook]:
+    """An author's books: those in `folder`, in the series folders below it and in the book folders below those. At most `limit`
+    EPUBs are opened in all; the rest are known by their file names."""
+    out = read_books(folder, limit)
+    if depth:
+        for child in entries(folder)[1]:
+            out += read_books_below(child, max(0, limit - len(out)), depth - 1)
+    return out

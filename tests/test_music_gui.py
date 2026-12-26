@@ -258,6 +258,25 @@ def test_a_note_edited_in_the_pane_is_saved_and_reads_as_edited_by_you(window, l
     assert len(recycle_bin.trashed) == 1 and not pane.is_editing() and "New words." in pane.preview.toPlainText()
 
 
+@pytest.mark.parametrize("raw", [b"# A\r\n\r\nLine\r\n", "# A\n\n100\u00a0km\n".encode()])
+def test_an_edit_without_typing_is_no_change(window, lib, boxes, recycle_bin, raw):
+    """Review 2026-12-26 (13): Windows line ends and non-breaking spaces counted as a change; saving lost the spaces."""
+    folder = lib / "Theirs"
+    folder.mkdir()
+    (folder / "artist.md").write_bytes(raw)
+    open_library(window, lib)
+    select(window, folder)
+    window.pane.start_edit()
+    assert not window.pane.is_modified()
+    click(window.pane.save_button)
+    assert (folder / "artist.md").read_bytes() == raw and not recycle_bin.trashed
+    window.pane.start_edit()
+    window.pane.raw.appendPlainText("More.")
+    click(window.pane.save_button)
+    text = (folder / "artist.md").read_text(encoding="utf-8")
+    assert "More." in text and ("\u00a0" in text) == (b"\xc2\xa0" in raw)
+
+
 def test_moving_away_from_an_unsaved_edit_asks_first(window, lib, boxes, recycle_bin):
     folder = lib / "Theirs"
     folder.mkdir()
@@ -313,6 +332,30 @@ def test_undo_takes_back_the_last_note_written_with_history_on(window, lib, boxe
     assert (artist / "artist.md").is_file()
     window.actions_by_key["undo"].trigger()
     assert not (artist / "artist.md").exists() and len(recycle_bin.trashed) == 1
+
+
+@pytest.mark.parametrize("undone_in_history", [False, True])
+def test_undo_goes_on_to_the_note_before(window, tmp_path, boxes, undone_in_history):
+    """Review 2026-12-26 (2): after the undo of an edit, or one in Tools > History, Undo said 'already undone' for ever."""
+    from core import notes_engine
+    from redactor_common.core.notes import note_status, write_note
+
+    history.set_history_enabled(True)
+    for name in ("A", "B"):
+        (tmp_path / name).mkdir()
+        result = write_note(str(tmp_path / name), "artist", f"# {name}\n")
+        notes_engine.record_note_created(result.path, f"# {name}\n")
+        window._written.append(result.path)
+    if undone_in_history:
+        assert notes_engine.undo_note_entry(history.get_journal().entries()[0]) == ""
+    else:
+        assert notes_engine.save_edited_note(result.path, "# Mine\n", note_status(result.path)).ok
+        window._written.append(result.path)
+        window._on_undo()
+        assert (tmp_path / "B" / "artist.md").read_text(encoding="utf-8") == "# B\n"
+        window._on_undo()
+    window._on_undo()
+    assert not list(tmp_path.glob("*/artist.md")) and not boxes and not window._written
 
 
 def test_undo_without_history_says_why(window, lib, boxes):

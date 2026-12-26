@@ -2,6 +2,7 @@
 opens down to every folder still left (no note yet), each folder above them gets a grey count ('3 left', 'all done'), the
 bottom line gives the totals, and a note written later takes its folder off the count."""
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,21 @@ def test_the_bottom_line_says_the_outdated_apart_and_nothing_left():
     s = ScanSummary("x", left=["a"] * 312, without=298, outdated=14, have=1240)
     assert scan_summary_text("0 - bands", s) == "Scanned 0 - bands: 312 left (298 without a note, 14 outdated), 1,240 have a note."
     assert scan_summary_text("Z", ScanSummary("x", have=1)) == "Scanned Z: nothing left, 1 has a note."
+
+
+def test_the_tree_opens_after_a_scan_without_listing_folders_on_the_windows_thread(window, lib, monkeypatch):
+    """Review 2026-12-26 (10): on a slow share the window froze while it listed every folder to open."""
+    from gui import library_tree
+
+    for n in range(5):
+        album(lib, f"Artist {n}", "Album (2000)")
+    open_library(window, lib)
+    set_options(window, below=True, kinds=("artist", "album"))
+    window.library_media = MUSIC
+    here, listed = threading.get_ident(), []
+    real = library_tree.subfolders
+    monkeypatch.setattr(library_tree, "subfolders",
+                        lambda f: (listed.append(f) if threading.get_ident() == here else None, real(f))[1])
+    window.actions_by_key["scan_notes"].trigger()
+    pump(lambda: not window._scan_running, "the scan")
+    assert window.tree.item_for(lib / "Artist 3" / "Album (2000)") is not None and not listed

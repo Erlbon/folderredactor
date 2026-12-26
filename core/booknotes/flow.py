@@ -13,8 +13,9 @@ What each note is built from:
            the author is in it (D28B: series and their order are ISFDB's strength), else from Open Library. The years and
            the Wikidata id from Open Library; the introduction from the Wikipedia article that Wikidata id points to, or,
            without one, an article found by name whose introduction calls the person a writer.
-           Confident when ISFDB has the exact name, or Open Library has exactly one author of that name (or, of several,
-           exactly one whose books include books in the folder). Several of one name: uncertain, the candidates listed.
+           Confident only when a book in the folder is on the author's list (ISFDB's or Open Library's; of several Open
+           Library authors of one name, exactly one's). Otherwise uncertain, the candidates listed (ISFDB's list is one). An
+           Open Library author a person picks gets their own list: ISFDB goes by the name and may mean a namesake.
   series   the series' name from the folder, its author from the folder above. The reading order from ISFDB; without it,
            from the books in the folder (their own OPF series numbers: uncertain, since it lists only what is there). The
            description from a Wikipedia article whose introduction names the author.
@@ -35,14 +36,16 @@ from core import books as levels
 from core import notes_engine
 from core.booknotes import settings as book_settings
 from core.booknotes.isfdb import IsfdbBooks, IsfdbError, Work
-from core.booknotes.local import LocalBook, author_name, genre_title, is_author_folder, read_books, series_title
+from core.booknotes.local import author_name, genre_title, is_author_folder, read_books, read_books_below, series_title
 from core.booknotes.openlibrary import CREDIT as OL_CREDIT
 from core.booknotes.openlibrary import OlAuthor, OlWork, OpenLibrary, OpenLibraryError, make_fetch as make_ol_fetch
 from core.booknotes.render import (
     ISFDB_CREDIT, LOCAL_BOOKS_CREDIT, book_line, render_author_note, render_genre_note, render_local_note,
     render_series_note,
 )
+from core.notes_engine import as_guess, picked_reason
 from core.notes_engine import record_note_created, summarize, undo_note_entry, write_proposal  # noqa: F401 -- re-exported
+from core.shelf_scan import has_words
 from core.shelf_scan import ShelfScan, Skipped, Target  # noqa: F401 -- re-exported
 from redactor_common.core import note_text
 from redactor_common.core import wikipedia as wp
@@ -127,6 +130,8 @@ def _surname(name: str) -> str:
 class NotesEngine:
     """Builds book proposals. One engine per run: it keeps what it fetched and the request statistics."""
 
+    proposal_type = Proposal
+
     def __init__(self, fetchers: Optional[Fetchers] = None, cache: Optional[ResponseCache] = None):
         self.fetchers = fetchers or Fetchers()
         self.stats = RequestStats()
@@ -160,14 +165,14 @@ class NotesEngine:
         return self._build(proposal.target, force=candidate)  # type: ignore[arg-type]
 
     def can_choose(self, proposal: Proposal, candidate: Candidate) -> bool:
-        return candidate.source == "openlibrary" and bool(candidate.id)
+        return candidate.source in ("openlibrary", ISFDB) and bool(candidate.id)
 
     def best_guess(self, proposal: Proposal) -> Optional[Candidate]:
         """The top candidate when it alone has books that are in the folder (score 1.0 or more)."""
         ranked = sorted(proposal.candidates, key=lambda c: -c.score)
         if not ranked or ranked[0].score < 1.0:
             return None
-        return ranked[0] if len(ranked) == 1 or ranked[1].score < ranked[0].score else None
+        return as_guess(ranked[0]) if len(ranked) == 1 or ranked[1].score < ranked[0].score else None
 
     def local_note(self, proposal: Proposal) -> Proposal:
         target = proposal.target
@@ -217,28 +222,41 @@ class NotesEngine:
 
     def _author(self, proposal: Proposal, force: Optional[Candidate]) -> Proposal:
         name = proposal.title
-        local = read_books(proposal.target.folder)  # type: ignore[attr-defined]
-        local_titles = {_fold(b.title) for b in local if b.title}
+        local_titles = {_fold(b.title) for b in read_books_below(proposal.target.folder) if b.title}  # type: ignore[attr-defined]
         works = self._isfdb_works(name)
+
+        def in_folder(books) -> bool:
+            return any(_fold(b.title) in local_titles for b in books)
+
         chosen: Optional[OlAuthor] = None
         if force is not None:
+            proposal.reasons.append(picked_reason(force))
+        if force is not None and force.source != ISFDB:
+            works = []
             chosen = self.ol.author(force.id)
             if chosen is None:
                 proposal.problems.append(f"Open Library has no author {force.id} any more")
                 return proposal
-            proposal.reasons.append("chosen by you from the candidates")
-        else:
+        elif force is None:
             chosen = self._pick_author(proposal, name, local_titles, bool(works))
         if chosen is None and not works:
             if not proposal.candidates:
                 proposal.reasons.append(f"neither the ISFDB database nor Open Library has an author called '{name}'")
             return proposal
+        ol_works: list[OlWork] = [] if chosen is None or in_folder(works) else self.ol.works(chosen.key)
+        if in_folder(ol_works):
+            works = []  # ISFDB's list has none of the folder's books, this one has
+        elif force is None and not in_folder(works):
+            proposal.reasons.append(f"no book in the folder is on a list of books by {name}: check that it is the right author")
+            if works:
+                proposal.candidates.append(Candidate(ISFDB, name, name, f"{len(works)} books, such as {works[0].title}", [], 0.5))
+            proposal.confidence = Confidence.UNCERTAIN
+            return proposal
         if works:
             proposal.reasons.append(f"ISFDB has {len(works)} books by {name}")
         details = self.ol.author(chosen.key) if chosen is not None and not chosen.wikidata else chosen
         details = details or chosen
-        ol_works: list[OlWork] = [] if works or chosen is None else self.ol.works(chosen.key)
-        return self._finish_author(proposal, name, details, works, ol_works, local)
+        return self._finish_author(proposal, name, details, works, ol_works)
 
     def _pick_author(self, proposal: Proposal, name: str, local_titles: set[str], in_isfdb: bool) -> Optional[OlAuthor]:
         hits = self.ol.search_authors(name)
@@ -273,7 +291,7 @@ class NotesEngine:
         return None
 
     def _finish_author(self, proposal: Proposal, name: str, author: Optional[OlAuthor], works: list[Work],
-                       ol_works: list[OlWork], local: list[LocalBook]) -> Proposal:
+                       ol_works: list[OlWork]) -> Proposal:
         links: list[str] = []
         footer: list[str] = []
         sources: list[str] = []
@@ -341,7 +359,12 @@ class NotesEngine:
         footer: list[str] = []
         sources: list[str] = []
         confidence = Confidence.CONFIDENT
-        works = self.isfdb.series_works(title, author) if self.isfdb is not None and author else []
+        works: list[Work] = []
+        if self.isfdb is not None and author:
+            try:
+                works = self.isfdb.series_works(title, author)
+            except IsfdbError as exc:
+                proposal.problems.append(f"the ISFDB database could not be searched ({exc})")
         if works:
             lines = [book_line(w.title, w.year, w.number) for w in works]
             proposal.reasons.append(f"ISFDB has {len(works)} books in {title} by {author}")
@@ -384,7 +407,7 @@ class NotesEngine:
                 if hit.title in tried:
                     continue
                 tried.add(hit.title)
-                if _fold(title) not in _fold(hit.title):
+                if not has_words(hit.title, title):
                     continue
                 page = wp.usable(wp.get_summary(hit.title, self._wiki))
                 if page is None:
@@ -407,7 +430,7 @@ class NotesEngine:
             page = wp.usable(wp.get_summary(query, self._wiki))
             if page is None:
                 continue
-            if _fold(title) in _fold(page.title) and _mentions_any(page.extract + " " + page.description, GENRE_WORDS):
+            if has_words(page.title, title) and _mentions_any(page.extract + " " + page.description, GENRE_WORDS):
                 proposal.reasons.append(f"Wikipedia: {page.title}")
                 proposal.sources = ["Wikipedia"]
                 proposal.confidence = Confidence.CONFIDENT

@@ -10,8 +10,9 @@ from core.music import settings as music_settings
 from foldercli import cmd_notes
 from foldercli.main import main
 from redactor_common.cli import CliError
+from redactor_common.core.notes import NoteFrontMatter, render_note
 from tests.music_helpers import ultravox_fetchers, ultravox_library
-from tests.video_helpers import fake_fetchers, make_series, touch
+from tests.video_helpers import fake_fetchers, hit, make_movie, make_series, touch
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +103,25 @@ def test_the_music_options_come_from_the_settings_unless_a_flag_says_otherwise(t
     run_json(capsys, str(tmp_path), "--no-discogs")
     assert made == [("fallback", True), ("always", False), ("fallback", False), ("never", False)]
     assert services["music"] is False  # --no-discogs: no Discogs client is even made
+
+
+def test_a_guess_never_replaces_an_older_note(tmp_path, capsys, monkeypatch):
+    """Review 2026-12-26 (6): --include-uncertain --update --write put a guess in place of a note that was right."""
+    show = make_series(tmp_path)
+    old = render_note(NoteFrontMatter(title="Breaking Bad", generator="folderredactor 2026-11-01#01", note_format=1), "# Right")
+    (show / "series.md").write_text(old, encoding="utf-8", newline="\n")
+    two = {"results": [hit("tv", 1396, "Breaking Bad", "2008-01-20"), hit("tv", 98, "Breaking Bad", "2008-06-01")]}
+    monkeypatch.setattr(cmd_notes, "make_video_fetchers", lambda _w: fake_fetchers(tmdb_extra=[(r"/search/tv", two)]))
+    _code, document = run_json(capsys, str(tmp_path), "--write", "--update", "--include-uncertain")
+    assert [r["status"] for r in document["results"]] == ["review"]
+    assert (show / "series.md").read_text(encoding="utf-8") == old
+
+
+def test_one_answer_that_makes_no_sense_does_not_end_the_run(tmp_path, capsys, monkeypatch):
+    """Review 2026-12-26 (5)."""
+    make_movie(tmp_path, "Broken (2001)", "Broken.2001.mkv")
+    matrix = make_movie(tmp_path)
+    bad = [(r"query=Broken", {"results": [hit("movie", 9, "Broken", "2001-01-01")]}), (r"/movie/9\?", {"id": None})]
+    monkeypatch.setattr(cmd_notes, "make_video_fetchers", lambda _w: fake_fetchers(tmdb_extra=bad))
+    _code, document = run_json(capsys, str(tmp_path), "--write")
+    assert "The lookup failed" in document["results"][0]["problems"][0] and (matrix / "about.md").is_file()

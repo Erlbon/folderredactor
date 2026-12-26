@@ -3,8 +3,8 @@ gui/lookup_worker.py
 
 Look Up in the window (window review 2026-11-10, card 2): the scan and the lookups of a folder run on ONE background thread,
 and each draft is handed to the window as soon as it is ready, so the first drafts can be read while the rest are looked
-up. A person's choice on a draft (a candidate, a level, a link, the genres, a best guess) is a job on the same thread, put
-ahead of the lookups still waiting: an engine is only ever used by this one thread.
+up. A person's choice on a draft (a candidate, a level, a link, the genres, a best guess) is a job on the same thread, run
+as soon as the folder in hand is done: an engine is only ever used by this one thread.
 
 One engine per media type for as long as the library is open (a draft can only be rebuilt by the engine that built it).
 
@@ -13,9 +13,11 @@ One engine per media type for as long as the library is open (a draft can only b
   LookupWorker.scan_only(media, folder, kinds, outdated)   a job: Notes > Scan for Notes, the same scan as Look Up's (no
                                  network), to show which folders are left; ends in scan_done(job, ScanSummary)
   LookupWorker.cancel()          ends the running look-up after the folder in hand, or the scan (rebuilds are not cancelled)
-  LookupWorker.reset()           a new library: the engines are closed and made again on the next job
-  signals: scanned(job, count, message), started_folder(job, done, total, name), proposal(media, Proposal),
-           finished_job(job, built, cancelled, problem), rebuilt(key, Proposal), rebuild_failed(key, message, is_link_problem),
+  LookupWorker.reset()           a new library: the engines are closed and made again on the next job; gives the number of
+                                 the last job of the old one, whose signals may still arrive
+  LookupWorker.stop()            the window closes: True when the thread has ended, False when it still waits for an answer
+  signals: scanned(job, count, message), started_folder(job, done, total, name), proposal(job, media, Proposal),
+           finished_job(job, built, cancelled, problem), rebuilt(key, Proposal, is_guess), rebuild_failed(key, message, is_link_problem),
            scan_progress(job, folder), scan_done(job, ScanSummary)
 """
 
@@ -29,6 +31,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from PyQt6.QtCore import QThread, pyqtSignal
+
+from gui.library_tree import path_key, subfolders
 
 MUSIC = "music"
 VIDEO = "video"
@@ -77,6 +81,7 @@ class ScanSummary:
     without: int = 0  # left: no note at all
     outdated: int = 0  # left: an older note of ours to refresh
     have: int = 0  # a note already, left alone
+    children: dict[str, list[str]] = field(default_factory=dict)  # path key -> the folders in it, for every folder to open
     cancelled: bool = False
     problem: str = ""
 
@@ -85,6 +90,7 @@ class _ScanCancelled(Exception):
     pass
 
 
+STOP_WAIT_MS = 1000
 PROGRESS_EVERY = 0.2  # seconds between two scan_progress signals
 
 
@@ -93,9 +99,9 @@ class LookupWorker(QThread):
     scan_progress = pyqtSignal(int, str)  # job, the folder in hand (relative to the scanned folder)
     scan_done = pyqtSignal(int, object)  # job, ScanSummary
     started_folder = pyqtSignal(int, int, int, str)
-    proposal = pyqtSignal(str, object)
+    proposal = pyqtSignal(int, str, object)
     finished_job = pyqtSignal(int, int, bool, str)
-    rebuilt = pyqtSignal(str, object)
+    rebuilt = pyqtSignal(str, object, bool)
     rebuild_failed = pyqtSignal(str, str, bool)
     status = pyqtSignal(str)  # 'MusicBrainz is busy, waiting 4 s'
 
@@ -136,19 +142,20 @@ class LookupWorker(QThread):
         with self._wake:
             self._jobs = collections.deque(j for j in self._jobs if not isinstance(j, (LookupJob, ScanJob)))
 
-    def reset(self) -> None:
+    def reset(self) -> int:
         self.cancel()
         with self._wake:
             self._jobs.clear()
             self._reset = True
             self._wake.notify()
+        return self._numbers
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         self.cancel()
         with self._wake:
             self._stop = True
             self._wake.notify()
-        self.wait(15000)
+        return self.wait(STOP_WAIT_MS)
 
     def engine(self, media: str):
         """The engine of `media` if it was made (read-only helpers like best_guess / why_cannot_choose are safe to call)."""
@@ -227,7 +234,19 @@ class LookupWorker(QThread):
         except Exception as exc:  # noqa: BLE001 -- said in plain words, never a traceback
             self.rebuild_failed.emit(job.key, f"The lookup failed: {exc}", False)
             return
-        self.rebuilt.emit(job.key, result)
+        self.rebuilt.emit(job.key, result, job.best_guess)
+
+    def _between_folders(self) -> bool:
+        """Runs the choices a person made meanwhile. True: the look-up in hand is to end."""
+        while True:
+            with self._wake:
+                if self._cancel.is_set() or self._stop or self._reset:
+                    return True
+                job = next((j for j in self._jobs if isinstance(j, RebuildJob)), None)
+                if job is None:
+                    return False
+                self._jobs.remove(job)
+            self._run_rebuild(job)
 
     def _run_lookup(self, job: LookupJob) -> None:
         if job.media == MUSIC:
@@ -243,9 +262,17 @@ class LookupWorker(QThread):
 
             def nothing_found_why(found) -> str:
                 return ""
+
+        def on_folder(_folder) -> None:
+            if self._between_folders():
+                raise _ScanCancelled
+
         try:
             engine = self._engine(job.media)
-            found = scan([job.folder], job.below, kinds=job.kinds, include_outdated=job.outdated)
+            found = scan([job.folder], job.below, kinds=job.kinds, include_outdated=job.outdated, on_folder=on_folder)
+        except _ScanCancelled:
+            self.finished_job.emit(job.number, 0, True, "")
+            return
         except Exception as exc:  # noqa: BLE001
             self.finished_job.emit(job.number, 0, False, f"The folders could not be read: {exc}")
             return
@@ -263,11 +290,11 @@ class LookupWorker(QThread):
 
         def keep(p) -> None:
             built.append(p)
-            self.proposal.emit(job.media, p)
+            self.proposal.emit(job.number, job.media, p)
 
         problem = ""
         try:
-            build_proposals(targets, progress=report, cancel=self._cancel.is_set, on_proposal=keep, engine=engine)
+            build_proposals(targets, progress=report, cancel=self._between_folders, on_proposal=keep, engine=engine)
         except Exception as exc:  # noqa: BLE001 -- the drafts built so far are kept
             problem = f"The lookup stopped early: {exc}"
         cancelled = self._cancel.is_set() and len(built) < len(targets)
@@ -288,7 +315,7 @@ class LookupWorker(QThread):
         last = [0.0]
 
         def on_folder(folder) -> None:
-            if self._cancel.is_set():
+            if self._cancel.is_set() or self._stop:
                 raise _ScanCancelled
             now = time.monotonic()
             if now - last[0] >= PROGRESS_EVERY:
@@ -318,6 +345,16 @@ class LookupWorker(QThread):
             if skipped.reason.startswith(HAS_NOTE_REASON):
                 summary.levels.append(str(skipped.folder))
                 summary.have += 1
+        try:
+            for path in summary.left:
+                above = os.path.dirname(path)
+                while path_key(above) not in summary.children and path_key(above).startswith(path_key(job.folder)):
+                    on_folder(above)
+                    summary.children[path_key(above)] = subfolders(above)
+                    above = os.path.dirname(above)
+            summary.children.setdefault(path_key(job.folder), subfolders(job.folder))
+        except _ScanCancelled:
+            summary.cancelled = True
         return summary
 
 

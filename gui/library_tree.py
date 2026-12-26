@@ -11,8 +11,8 @@ a slow share never freezes the window; until it is known the light stays empty.
   LibraryTree.set_root(folder)              show a library
   LibraryTree.set_draft(path, waiting, tickable, ticked)   the window's drafts, as lights and tick boxes
   LibraryTree.refresh_state(path)           read a folder's note again (after a write or an edit)
-  LibraryTree.show_left(root, left, levels) after Notes > Scan for Notes: open the tree down to every folder left, and a
-                                            grey count after each folder above them ('4 left', 'all done')
+  LibraryTree.show_left(root, left, levels, children)   after Notes > Scan for Notes: open the tree down to every folder left,
+                                            and a grey count after each folder above them ('4 left', 'all done')
   signals: folderSelected(str), tickToggled(str, bool)
 """
 
@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
 )
 
-from core.music.local import is_alphabetical_grouping
+from core.music.local import is_alphabetical_grouping, is_own_folder
 from core.shelf_scan import literal
 from gui.lights import LIGHT_PLAIN, folder_light, light_icon
 from redactor_common.core.notes import STATE_CURRENT, STATE_EDITED, STATE_FOREIGN, existing_note, note_status
@@ -40,6 +40,7 @@ LOADED_ROLE = Qt.ItemDataRole.UserRole + 1
 COUNT_ROLE = Qt.ItemDataRole.UserRole + 2  # the grey text after the name after a scan: '4 left', 'all done' (or None)
 DONE_STATES = (STATE_CURRENT, STATE_FOREIGN, STATE_EDITED)  # a folder with one of these is no longer left
 ALL_DONE = "all done"
+STOP_WAIT_MS = 1000
 
 
 def left_label(count: int) -> str:
@@ -55,7 +56,7 @@ def subfolders(folder: str) -> list[str]:
     out. An unreadable folder has none."""
     try:
         with os.scandir(literal(folder)) as entries:  # also a folder whose name ends in a dot ('Tolkien, J.R.R.')
-            names = [e.name for e in entries if e.is_dir(follow_symlinks=False)
+            names = [e.name for e in entries if is_own_folder(e)
                      and not e.name.startswith(".") and not is_app_temp_name(e.name)]
     except OSError:
         return []
@@ -70,18 +71,21 @@ class NoteStateReader(QThread):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._queue: queue.Queue = queue.Queue()
+        self._stop = False
 
     def ask(self, path: str) -> None:
         self._queue.put(path)
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
+        """The folders still waiting are left; False when the one in hand is not done in time."""
+        self._stop = True
         self._queue.put(None)
-        self.wait(5000)
+        return self.wait(STOP_WAIT_MS)
 
     def run(self) -> None:
         while True:
             path = self._queue.get()
-            if path is None:
+            if path is None or self._stop:
                 return
             try:
                 note = existing_note(literal(path))
@@ -147,6 +151,7 @@ class LibraryTree(QTreeWidget):
         self._levels: set[str] = set()  # path keys of every note-level folder that scan judged
         self._containers: set[str] = set()  # path keys of the folders above them, up to the scan's root
         self._labels: dict[str, str] = {}  # path key -> its grey count text
+        self._listed: dict[str, list[str]] = {}  # path key -> its folders, as the scan just listed them
         self.setItemDelegate(CountDelegate(self))
         self._reader = NoteStateReader(self)
         self._reader.found.connect(self._on_found)
@@ -157,9 +162,9 @@ class LibraryTree(QTreeWidget):
 
     # -- the library -----------------------------------------------------------------------------------------
 
-    def shutdown(self) -> None:
-        if self._reader.isRunning():
-            self._reader.stop()
+    def shutdown(self) -> Optional[QThread]:
+        """Ends the note-state reader; gives it back when it is still reading a slow folder."""
+        return None if self._reader.stop() else self._reader
 
     def set_root(self, folder: str) -> None:
         self.blockSignals(True)
@@ -194,7 +199,10 @@ class LibraryTree(QTreeWidget):
         if item.data(0, LOADED_ROLE):
             return
         item.setData(0, LOADED_ROLE, True)
-        children = subfolders(item.data(0, PATH_ROLE))
+        path = item.data(0, PATH_ROLE)
+        children = self._listed.get(path_key(path))
+        if children is None:
+            children = subfolders(path)
         self.blockSignals(True)
         for child in children:
             item.addChild(self._make_item(child, os.path.basename(child)))
@@ -279,11 +287,13 @@ class LibraryTree(QTreeWidget):
 
     # -- what a scan found left -----------------------------------------------------------------------------------
 
-    def show_left(self, root: str, left: Iterable[str], levels: Iterable[str]) -> None:
+    def show_left(self, root: str, left: Iterable[str], levels: Iterable[str], children: dict[str, list[str]]) -> None:
         """After Scan for Notes on `root`: every folder in `left` is shown (the folders above it opened), and each folder from
         `root` down that holds folders left gets a grey 'N left'; a folder above note level with none left says 'all done'.
-        A later note on a left folder (written, saved) takes it off the count."""
+        A later note on a left folder (written, saved) takes it off the count. `children` (path key -> the folders in it) saves
+        listing the folders to open here, on the window's thread."""
         self._scan_root = root
+        self._listed = children
         self._left = {path_key(p): str(p) for p in left}
         levels = [str(p) for p in levels]
         self._levels = {path_key(p) for p in levels}
@@ -297,6 +307,7 @@ class LibraryTree(QTreeWidget):
         root_item = self.item_for(root)
         if root_item is not None:
             root_item.setExpanded(True)  # its children say 'all done' even when nothing is left
+        self._listed = {}
         self._update_counts()
 
     def left_count(self, path: str) -> int:

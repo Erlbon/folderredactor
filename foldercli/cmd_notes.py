@@ -334,7 +334,9 @@ def _run(args: argparse.Namespace, out: Output, media: Media) -> int:
         nonlocal failed, guessed, unreached
         guess = None
         unwritten = ""
-        if args.include_uncertain and proposal.confidence == Confidence.UNCERTAIN:
+        if args.include_uncertain and proposal.confidence == Confidence.UNCERTAIN and proposal.is_update:
+            unwritten = "the folder already has a note"
+        elif args.include_uncertain and proposal.confidence == Confidence.UNCERTAIN:
             guess = engine.best_guess(proposal)
             if guess is None:
                 unwritten = why_no_guess(proposal) or media.no_guess

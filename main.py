@@ -6,6 +6,7 @@ no window; a first argument that is a command name runs the command line instead
 path for example, starts the window.
 """
 
+import os
 import sys
 
 from core import crash_log
@@ -38,16 +39,19 @@ def main() -> int:
 
         return run(cli_main, sys.argv[1:])
 
-    from gui.main_window import folder_from_argv, start_window
+    from gui.main_window import STILL_RUNNING, folder_from_argv, start_window
 
     initial_folder = folder_from_argv(sys.argv)  # `folderredactor.exe D:/Music` opens that library
-    return run_app(
+    code = run_app(
         app_name=APP_NAME,
         window_factory=lambda: start_window(initial_folder),
         crash_log_path=crash_log.log_path(),
         app_user_model_id="Erlbon.FolderRedactor.GUI.1",
         icon_path=asset_path("assets/icon.ico"),
     )
+    if STILL_RUNNING:  # a lookup thread waiting for an answer: it writes no notes, and Python cannot end it
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":

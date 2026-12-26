@@ -189,7 +189,7 @@ def test_author_note_from_isfdb_with_series_first_and_the_wikipedia_introduction
 
 def test_author_note_from_open_library_when_isfdb_does_not_know_them(tmp_path):
     folder = tmp_path / "Banks, Iain M."
-    make_dir(folder)
+    epub(folder / "Culture" / "Excession" / "Excession.epub", "Excession")  # a book folder in a series folder counts too
     p = engine("").build_proposal(Target(folder, "author"))
     assert p.confidence == Confidence.CONFIDENT and p.ol_key == "OL123A"
     assert "## Books" in p.note_text and "- Consider Phlebas (1987)" in p.note_text and "- Excession (1996)" in p.note_text
@@ -250,6 +250,31 @@ def test_genre_note_is_the_wikipedia_paragraph(tmp_path):
     assert "title: Fantasy" in p.note_text and "imaginary universe" in p.note_text
 
 
+def test_an_author_none_of_whose_books_are_in_the_folder_is_uncertain_and_a_pick_gets_their_own_list(tmp_path):
+    """Review 2026-12-26 (4): one author of the name was enough, and a picked one kept the list of ISFDB's namesake."""
+    folder = tmp_path / "Banks, Iain M."
+    epub(folder / "Gardening.epub", "Gardening for Beginners")
+    engine_ = engine(isfdb_file(tmp_path))
+    p = engine_.build_proposal(Target(folder, "author"))
+    assert p.confidence == Confidence.UNCERTAIN and "no book in the folder" in p.reasons[-1]
+    by_source = {c.source: c for c in p.candidates}
+    assert set(by_source) == {"openlibrary", "isfdb"} and all(engine_.can_choose(p, c) for c in p.candidates)
+    picked = engine_.rebuild(p, candidate=by_source["openlibrary"])
+    assert picked.writable and "Excession" in picked.note_text and "Use of Weapons" not in picked.note_text
+    assert "Use of Weapons" in engine_.rebuild(p, candidate=by_source["isfdb"]).note_text
+
+
+def test_a_broken_isfdb_database_does_not_end_a_series(tmp_path, monkeypatch):
+    from core.booknotes.isfdb import IsfdbError
+
+    engine_ = engine(isfdb_file(tmp_path))
+    monkeypatch.setattr(engine_.isfdb, "series_works", lambda *a: (_ for _ in ()).throw(IsfdbError("malformed")))
+    folder = tmp_path / "Banks, Iain M." / "Culture"
+    epub(folder / "Excession.epub", "Excession")
+    p = engine_.build_proposal(Target(folder, "series"))
+    assert "Excession" in p.note_text and "malformed" in p.problems[0]
+
+
 def test_genre_without_an_article_gets_no_note(tmp_path):
     folder = tmp_path / "Grimdark Sea Shanties"
     make_dir(folder)
@@ -259,7 +284,7 @@ def test_genre_without_an_article_gets_no_note(tmp_path):
 
 def test_a_broken_isfdb_setting_falls_back_to_open_library_and_says_so(tmp_path):
     folder = tmp_path / "Banks, Iain M."
-    make_dir(folder)
+    epub(folder / "Excession.epub", "Excession")
     p = engine(str(tmp_path / "missing.db")).build_proposal(Target(folder, "author"))
     assert p.confidence == Confidence.CONFIDENT
     assert any("ISFDB" in problem for problem in p.problems)

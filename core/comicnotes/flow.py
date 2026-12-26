@@ -41,7 +41,7 @@ from core.comicnotes.render import (
 )
 from core.notes_engine import record_note_created, summarize, undo_note_entry, write_proposal  # noqa: F401 -- re-exported
 from core.comics import COMIC_EXTENSIONS
-from core.shelf_scan import ShelfScan, Skipped, Target, entries, has_extension  # noqa: F401 -- re-exported
+from core.shelf_scan import ShelfScan, Skipped, Target, entries, has_extension, has_words  # noqa: F401 -- re-exported
 from redactor_common.core import note_text
 from redactor_common.core import wikipedia as wp
 from redactor_common.core.local_db import normalize_words
@@ -113,6 +113,8 @@ def _page_url(page: wp.Page, lang: str) -> str:
 
 class NotesEngine:
     """Builds comics proposals. One engine per run: it keeps what it fetched and the request statistics."""
+
+    proposal_type = Proposal
 
     def __init__(self, fetchers: Optional[Fetchers] = None, cache: Optional[ResponseCache] = None):
         self.fetchers = fetchers or Fetchers()
@@ -220,7 +222,7 @@ class NotesEngine:
         return proposal
 
     def _fits(self, page: Optional[wp.Page], title: str) -> bool:
-        return (page is not None and _fold(title) in _fold(page.title)
+        return (page is not None and has_words(page.title, title)
                 and _mentions_any(page.extract + " " + page.description, COMIC_WORDS))
 
     def _grouping_page(self, proposal: Proposal, title: str, languages: tuple[str, ...]) -> Optional[tuple[wp.Page, str]]:
@@ -237,7 +239,7 @@ class NotesEngine:
                     return page, lang  # type: ignore[return-value]
             query = f"{title} comics" if lang == "en" else title
             for hit in wp.search_titles(query, self._wiki, limit=5, lang=lang):
-                if hit.title in tried or _fold(title) not in _fold(hit.title):
+                if hit.title in tried or not has_words(hit.title, title):
                     continue
                 tried.add(hit.title)
                 page = wp.usable(wp.get_summary(hit.title, self._wiki, lang))
