@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26#02 -- the newest shared library
+
+- The family's shared library moves to redactor_common 2026-12-26-02. It refuses to give the Recycle Bin a file from a folder
+  whose name ends in a dot or a space. This program already handled that itself, so your notes work as in 2026-12-26#01.
+
 ## 2026-12-26#01 -- fixes from a review of the whole program
 
 **Your notes**
